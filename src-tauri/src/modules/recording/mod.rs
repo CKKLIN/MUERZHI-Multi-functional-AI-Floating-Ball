@@ -289,7 +289,7 @@ async fn spawn_track(
         width: target.size.0,
         height: target.size.1,
         fps: capture::clamp_fps(options.fps),
-        bitrate: capture::bitrate_for(&options.quality, target.size.0, target.size.1),
+        bitrate: capture::bitrate_for(&options.quality, target.size.0, target.size.1, options.fps),
         with_cursor: options.with_cursor,
         monitor_index: wgc_index(app, target.index),
         stop: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),

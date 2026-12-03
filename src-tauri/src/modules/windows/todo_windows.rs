@@ -47,9 +47,18 @@ impl StickyState {
     }
 }
 
+/// 单条到期提醒载荷
+#[derive(Debug, Clone)]
+pub struct ReminderItem {
+    pub id: String,
+    pub title: String,
+    pub body: String,
+}
+
 /// 提醒队列（同屏只弹一个，关闭后弹下一条）
 pub struct ReminderState {
-    pub queue: Mutex<Vec<(String, String)>>,
+    pub queue: Mutex<Vec<ReminderItem>>,
+    pub current: Mutex<Option<ReminderItem>>,
 }
 
 impl ReminderState {
@@ -58,6 +67,7 @@ impl ReminderState {
         static S: OnceLock<ReminderState> = std::sync::OnceLock::new();
         S.get_or_init(|| ReminderState {
             queue: Mutex::new(Vec::new()),
+            current: Mutex::new(None),
         })
     }
 }
@@ -238,12 +248,12 @@ pub fn close_all_sticky_notes(app: &AppHandle) {
 // ===== 到期提醒弹窗 =====
 
 /// 入队一条提醒（同屏只弹一个，关闭后弹下一条）
-pub fn show_todo_reminder(app: &AppHandle, title: String, body: String) {
+pub fn show_todo_reminder(app: &AppHandle, id: String, title: String, body: String) {
     ReminderState::global()
         .queue
         .lock()
         .unwrap()
-        .push((title, body));
+        .push(ReminderItem { id, title, body });
     pump_reminder(app);
 }
 
@@ -251,18 +261,36 @@ fn pump_reminder(app: &AppHandle) {
     if app.get_webview_window("todo-reminder").is_some() {
         return; // 已有一个在显示
     }
-    let next = ReminderState::global()
-        .queue
-        .lock()
-        .unwrap()
-        .first()
-        .cloned();
-    let Some((title, body)) = next else { return };
-    ReminderState::global().queue.lock().unwrap().remove(0);
-    open_reminder_popup(app, title, body);
+    let next = {
+        let mut q = ReminderState::global().queue.lock().unwrap();
+        if q.is_empty() {
+            None
+        } else {
+            Some(q.remove(0))
+        }
+    };
+    let Some(item) = next else { return };
+    *ReminderState::global().current.lock().unwrap() = Some(item.clone());
+    open_reminder_popup(app, item);
 }
 
-fn open_reminder_popup(app: &AppHandle, title: String, body: String) {
+/// 将当前正在展示的提醒注入页面（open_reminder_popup 兜底 + todo-reminder-ready 补发）
+pub fn push_current_reminder(app: &AppHandle) {
+    let Some(win) = app.get_webview_window("todo-reminder") else {
+        return;
+    };
+    let Some(item) = ReminderState::global().current.lock().unwrap().clone() else {
+        return;
+    };
+    let title_json = serde_json::to_string(&item.title).unwrap_or_default();
+    let body_json = serde_json::to_string(&item.body).unwrap_or_default();
+    let id_json = serde_json::to_string(&item.id).unwrap_or_default();
+    let _ = win.eval(&format!(
+        "if (window.setReminder) setReminder({title_json}, {body_json}, {id_json}); void 0;"
+    ));
+}
+
+fn open_reminder_popup(app: &AppHandle, item: ReminderItem) {
     let (ax, ay, aw, ah) = work_area_physical(app);
     let scale = display_scale(app);
     // 同 create_sticky_board：物理坐标换算给 position，尺寸保持逻辑语义不除 scale
@@ -288,14 +316,15 @@ fn open_reminder_popup(app: &AppHandle, title: String, body: String) {
     .build()
     {
         Ok(win) => {
-            // 注入提醒内容（页面 window.setReminder 用 textContent 渲染，无注入风险）
-            let title_json = serde_json::to_string(&title).unwrap_or_default();
-            let body_json = serde_json::to_string(&body).unwrap_or_default();
+            // 注入提醒内容（页面就绪后还会经 todo-reminder-ready 补发一次，防建窗竞态吞掉）
+            let title_json = serde_json::to_string(&item.title).unwrap_or_default();
+            let body_json = serde_json::to_string(&item.body).unwrap_or_default();
+            let id_json = serde_json::to_string(&item.id).unwrap_or_default();
             let _ = win.eval(&format!(
-                "if (window.setReminder) setReminder({title_json}, {body_json}); void 0;"
+                "if (window.setReminder) setReminder({title_json}, {body_json}, {id_json}); void 0;"
             ));
             let _ = win.show();
-            log::info!("Todo reminder popup shown");
+            log::info!("Todo reminder popup shown: id={}", item.id);
         }
         Err(e) => log::error!("todo reminder window failed: {e}"),
     }
@@ -303,17 +332,41 @@ fn open_reminder_popup(app: &AppHandle, title: String, body: String) {
 
 /// 关闭提醒弹窗（触发 pump 下一条）
 pub fn hide_todo_reminder(app: &AppHandle) {
+    *ReminderState::global().current.lock().unwrap() = None;
     if let Some(win) = app.get_webview_window("todo-reminder") {
         let _ = win.close();
         pump_reminder(app);
     }
 }
 
-/// 清空队列 + 关闭当前弹窗（用户点「打开待办」）
+/// 清空队列 + 关闭当前弹窗（用户点击气泡或「打开待办」）
 pub fn clear_todo_reminder_queue(app: &AppHandle) {
     ReminderState::global().queue.lock().unwrap().clear();
+    *ReminderState::global().current.lock().unwrap() = None;
     if let Some(win) = app.get_webview_window("todo-reminder") {
         let _ = win.close();
+    }
+}
+
+/// 点击提醒气泡或「打开待办」：关闭提醒队列并打开该条待办详情页
+pub fn on_reminder_open(app: &AppHandle, payload_id: &str) {
+    let id = if !payload_id.is_empty() {
+        payload_id.to_string()
+    } else {
+        ReminderState::global()
+            .current
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|r| r.id.clone())
+            .unwrap_or_default()
+    };
+    clear_todo_reminder_queue(app);
+    set_badge_flash(app, false);
+    if !id.is_empty() {
+        on_sticky_open(app, &id);
+    } else {
+        super::open_or_focus(app, "todo", "/todo");
     }
 }
 

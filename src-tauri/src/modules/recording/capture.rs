@@ -35,20 +35,26 @@ use std::sync::{Arc, Mutex};
 
 // ===== 采集参数（一次录制会话的固定配置）=====
 
-/// 画质档 → 目标码率（bps）。对齐 Electron 版 getBitrate：1080p 基准 5Mbps，
-/// 每多 480p 加 3Mbps，再按档位乘系数。
-pub fn bitrate_for(quality: &str, width: u32, height: u32) -> u32 {
+/// 画质档 → 目标码率（bps）：1080p@30fps 基准 12Mbps（桌面文字/UI 锐利边缘需要更高码率，
+/// 接近 windows-capture 默认的 15Mbps），每多 480p 加 2Mbps，再按画质档与帧率缩放。
+pub fn bitrate_for(quality: &str, width: u32, height: u32, fps: u32) -> u32 {
     let pixels = width as f64 * height as f64;
     let base = 1920.0 * 1080.0;
     let step = 640.0 * 480.0;
     let extra = ((pixels - base) / step).round().max(0.0);
-    let base_bitrate = 5_000_000.0 + extra * 3_000_000.0;
+    let base_bitrate = 12_000_000.0 + extra * 2_000_000.0;
     let factor = match quality {
         "low" => 0.4,
         "medium" => 0.7,
         _ => 1.0,
     };
-    (base_bitrate * factor).round() as u32
+    let fps = clamp_fps(fps) as f64;
+    let fps_factor = if fps <= 30.0 {
+        (fps / 30.0).max(0.65)
+    } else {
+        1.0 + ((fps - 30.0) / 60.0).min(0.8)
+    };
+    (base_bitrate * factor * fps_factor).round() as u32
 }
 
 /// fps 合法区间收敛（WGC 最小更新间隔 + MF 帧率都要正整数）
@@ -565,24 +571,29 @@ mod tests {
 
     #[test]
     fn bitrate_1080p_high_is_baseline() {
-        assert_eq!(bitrate_for("high", 1920, 1080), 5_000_000);
+        assert_eq!(bitrate_for("high", 1920, 1080, 30), 12_000_000);
     }
 
     #[test]
     fn bitrate_1080p_medium_and_low_scale() {
-        assert_eq!(bitrate_for("medium", 1920, 1080), 3_500_000);
-        assert_eq!(bitrate_for("low", 1920, 1080), 2_000_000);
+        assert_eq!(bitrate_for("medium", 1920, 1080, 30), 8_400_000);
+        assert_eq!(bitrate_for("low", 1920, 1080, 30), 4_800_000);
     }
 
     #[test]
     fn bitrate_4k_has_extra_steps() {
-        // (3840*2160 − 1920*1080) / (640*480) = 20.25 → round 20 → 5Mbps + 20×3Mbps
-        assert_eq!(bitrate_for("high", 3840, 2160), 5_000_000 + 20 * 3_000_000);
+        // (3840*2160 − 1920*1080) / (640*480) = 20.25 → round 20 → 12Mbps + 20×2Mbps
+        assert_eq!(bitrate_for("high", 3840, 2160, 30), 12_000_000 + 20 * 2_000_000);
     }
 
     #[test]
     fn bitrate_below_1080p_has_no_negative_steps() {
-        assert_eq!(bitrate_for("high", 1280, 720), 5_000_000);
+        assert_eq!(bitrate_for("high", 1280, 720, 30), 12_000_000);
+    }
+
+    #[test]
+    fn bitrate_scales_with_fps() {
+        assert_eq!(bitrate_for("high", 1920, 1080, 60), 18_000_000);
     }
 
     #[test]

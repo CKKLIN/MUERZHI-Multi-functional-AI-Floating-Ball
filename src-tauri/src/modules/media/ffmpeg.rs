@@ -151,7 +151,7 @@ pub async fn convert_webm_to_mp4(
     let try_pass1 = |enc: &str| -> Command {
         let mut cmd = Command::new(&bin);
         let mut args: Vec<String> = vec!["-y".into(), "-i".into(), input_path.into()];
-        args.extend(build_encode_options(enc, "23", num_threads()));
+        args.extend(build_encode_options(enc, "17", num_threads()));
         args.push("-vf".into());
         args.push(format!(
             "{}pad=ceil(iw/2)*2:ceil(ih/2)*2,format=yuv420p",
@@ -254,7 +254,7 @@ pub async fn crop_video(
     let run = |enc: &str| -> Command {
         let mut cmd = Command::new(&bin);
         let mut args: Vec<String> = vec!["-y".into(), "-i".into(), input_path.into()];
-        args.extend(build_encode_options(enc, "18", num_threads()));
+        args.extend(build_encode_options(enc, "15", num_threads()));
         args.extend([
             "-vf".into(),
             vf.clone(),
@@ -497,7 +497,7 @@ pub async fn merge_multi_screen_core(
         }
         args.push("-filter_complex".into());
         args.push(filter.clone());
-        args.extend(build_encode_options(enc, "23", num_threads()));
+        args.extend(build_encode_options(enc, "17", num_threads()));
         args.push("-movflags".into());
         args.push("+faststart".into());
         args.push(output_path.into());
@@ -870,7 +870,7 @@ pub async fn overlay_camera_multi_core(
             args.extend(["-i".into(), path.clone()]);
         }
         args.extend(["-filter_complex".into(), chain.clone()]);
-        args.extend(build_encode_options(enc, "20", num_threads()));
+        args.extend(build_encode_options(enc, "16", num_threads()));
         // 同单段 overlay：显式钉帧率，否则输出按摄像头 10fps 时间基驱动
         args.extend([
             "-r".into(),
@@ -960,7 +960,7 @@ pub async fn overlay_camera_core(
             camera_path.into(),
         ];
         args.extend(["-filter_complex".into(), filter.clone()]);
-        args.extend(build_encode_options(enc, "20", num_threads()));
+        args.extend(build_encode_options(enc, "16", num_threads()));
         // 摄像头源是 10fps 的 VP9 webm，主视频 30fps —— 必须显式钉住输出帧率，
         // 否则 overlay 会按**摄像头的时间基**驱动输出（成品降到 10fps，主画面卡顿）。
         args.extend([

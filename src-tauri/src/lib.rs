@@ -765,14 +765,19 @@ fn setup_todo_events(app: &tauri::AppHandle) {
     });
 
     let app_owned4 = app.clone();
-    app.listen("todo-reminder-open".to_string(), move |_event| {
-        log::info!("Reminder open → 清队列 + 拉起待办窗口");
+    app.listen("todo-reminder-open".to_string(), move |event| {
+        let payload_id = event.payload().trim().trim_matches('"').to_string();
+        log::info!("Reminder open → 清队列 + 拉起待办详情页 (id={payload_id})");
         let app_spawn = app_owned4.clone();
         tauri::async_runtime::spawn(async move {
-            modules::windows::todo_windows::clear_todo_reminder_queue(&app_spawn);
-            // todo 窗口按需创建：提醒打开时窗口可能从未开过
-            modules::windows::open_or_focus(&app_spawn, "todo", "/todo");
+            modules::windows::todo_windows::on_reminder_open(&app_spawn, &payload_id);
         });
+    });
+
+    // 提醒弹窗页面就绪：补推一次当前提醒内容，防止建窗后立即 eval 被未加载完的页面吞掉
+    let app_owned_rem_ready = app.clone();
+    app.listen("todo-reminder-ready".to_string(), move |_event| {
+        modules::windows::todo_windows::push_current_reminder(&app_owned_rem_ready);
     });
 
     // 便签板页面就绪：补推一次 pinned 列表。建窗后立即 eval 会被尚未加载完的页面

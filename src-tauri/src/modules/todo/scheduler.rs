@@ -69,7 +69,12 @@ pub fn check_reminders(app: &AppHandle) {
         };
         let body: String = text.chars().take(90).collect();
         log::info!("到期提醒触发: id={}（{}）「{}」", it.id, it.kind, title);
-        crate::modules::windows::todo_windows::show_todo_reminder(app, title, body);
+        crate::modules::windows::todo_windows::show_todo_reminder(
+            app,
+            it.id.clone(),
+            title,
+            body,
+        );
         store::mark_reminder_fired(app, &it.id);
     }
     // 标记已触发改了数据（reminderFired）→ 同步角标/贴纸/渲染层列表镜像

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- 待办到期提醒弹窗 — 移植自 todo-reminder-window.ts buildReminderHtml()
-     自绘 always-on-top 小窗（头部 MUERZHI + 呼吸圈），常驻直到用户点✕/打开待办。
-     标题与正文经 window.setReminder(title, body) 由 Rust 注入。 -->
+     自绘 always-on-top 小窗（头部 MUERZHI + 呼吸圈），常驻直到用户点✕/气泡/打开待办。
+     标题、正文与条目 id 经 window.setReminder(title, body, id) 由 Rust 注入。 -->
 <html><head><meta charset="utf-8"><style>
 *{margin:0;padding:0;box-sizing:border-box;user-select:none}
 html,body{width:100%;height:100%;overflow:hidden;background:transparent;font-family:'Segoe UI',system-ui,sans-serif}
@@ -18,7 +18,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:transparent;font-fam
 @keyframes breathe{0%,100%{opacity:.5}50%{opacity:1}}
 .close{width:26px;height:26px;border:none;border-radius:6px;background:transparent;color:#8a8a96;font-size:13px;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .close:hover{background:#4e5cd4;color:#fff}
-.body{padding:10px 12px 12px;display:flex;flex-direction:column;flex:1;min-height:0}
+.body{padding:10px 12px 12px;display:flex;flex-direction:column;flex:1;min-height:0;cursor:pointer}
 .t{font-size:14px;font-weight:700;color:#1d1d1f;line-height:1.35;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
 .b{font-size:12px;color:#6e6e76;line-height:1.5;margin-top:4px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .foot{margin-top:auto;display:flex;justify-content:flex-end;padding-top:8px}
@@ -32,7 +32,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:transparent;font-fam
       <button class="close" id="closeBtn">✕</button>
     </div>
   </div>
-  <div class="body">
+  <div class="body" id="bodyWrap">
     <div class="t" id="title">待办提醒</div>
     <div class="b" id="body"></div>
     <div class="foot"><button class="open" id="openBtn">打开待办</button></div>
@@ -43,6 +43,8 @@ const emit = window.__TAURI__.event.emit
 const invoke = window.__TAURI__.core.invoke
 
 let I18N = { ring: '到点了', title: '待办提醒', body: '', openTodo: '打开待办' }
+let REMINDER_ID = ''
+let HAS_REMINDER = false
 invoke('get_app_i18n').then((b) => {
   const m = b.messages || {}
   I18N.ring = m['todo.reminderRing'] || I18N.ring
@@ -50,10 +52,21 @@ invoke('get_app_i18n').then((b) => {
   I18N.openTodo = m['todo.openTodo'] || I18N.openTodo
   document.getElementById('ring').textContent = I18N.ring
   document.getElementById('openBtn').textContent = I18N.openTodo
+  if (!HAS_REMINDER) {
+    document.getElementById('title').textContent = I18N.title
+  }
 }).catch(() => {})
 
+function openDetail() {
+  emit('todo-reminder-open', REMINDER_ID || '')
+}
+
 document.getElementById('closeBtn').addEventListener('click', () => emit('todo-reminder-close'))
-document.getElementById('openBtn').addEventListener('click', () => emit('todo-reminder-open'))
+document.getElementById('openBtn').addEventListener('click', (e) => {
+  e.stopPropagation()
+  openDetail()
+})
+document.getElementById('bodyWrap').addEventListener('click', () => openDetail())
 
 // 页面不可见时暂停呼吸动画（visibilitychange 对原生窗同样生效）
 document.addEventListener('visibilitychange', () => {
@@ -61,8 +74,21 @@ document.addEventListener('visibilitychange', () => {
 })
 
 /** Rust 注入提醒内容（escape 由 Rust 侧 to_string 完成，这里只用 textContent 防注入） */
-window.setReminder = function (title, body) {
-  document.getElementById('title').textContent = title || I18N.title
-  document.getElementById('body').textContent = body || ''
+window.setReminder = function (title, body, id) {
+  HAS_REMINDER = true
+  REMINDER_ID = id || ''
+  const titleEl = document.getElementById('title')
+  const bodyEl = document.getElementById('body')
+  titleEl.textContent = title || I18N.title
+  if (body && body !== title) {
+    bodyEl.textContent = body
+    bodyEl.style.display = ''
+  } else {
+    bodyEl.textContent = ''
+    bodyEl.style.display = 'none'
+  }
 }
+
+// 页面就绪上报：建窗后立即 eval 时页面可能尚未加载完，由 Rust 补推一次当前提醒内容
+emit('todo-reminder-ready')
 </script></body></html>
