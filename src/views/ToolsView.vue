@@ -35,9 +35,13 @@ import ToolsApp from '../components/ToolsApp.vue'
   --text-primary: #1d1d1f;
   --text-secondary: #56565c;
   --text-muted: #8d8d93;
-  --accent: #A27B5C;           /* 莫兰迪暖赭落日木 */
-  --accent-hover: #8e684a;
-  --accent-bg: rgba(162, 123, 92, 0.12);
+  --accent: #DF8E42;           /* 蜜杏暖橙 */
+  --accent-hover: #F0AC69;
+  --accent-bg: rgba(223, 142, 66, 0.13);
+  --surface-accent: #DF8E42;
+  --surface-accent-grad: linear-gradient(135deg, #F0AC69 0%, #DF8E42 100%);
+  --surface-accent-glow: rgba(223, 142, 66, 0.32);
+  --surface-accent-bg: rgba(223, 142, 66, 0.13);
   --border: #eaeaef;
   --border-light: #d4d4d9;
 }

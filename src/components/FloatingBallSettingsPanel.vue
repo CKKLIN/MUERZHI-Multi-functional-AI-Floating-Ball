@@ -250,12 +250,15 @@ onMounted(loadSettings)
    左上内高光 + 右下内阴影 + 外投影；
    hover 向左上浮起 translate(-1px,-1px)，按下向右下凹陷 translate(1px,1px)+inset。 */
 .fb-settings-panel {
-  /* 悬浮球设置主题色 = 莫兰迪燕麦亚麻，映射到全局 --surface-accent*；
+  /* 悬浮球设置主题色 = 薰衣草紫，映射到全局 --surface-accent*；
      壳层(.settings-section/.group-header/.toggle-btn/.menu-chip)已在全局 style.css 定义 */
-  --surface-accent: #9E8B77;
-  --surface-accent-grad: linear-gradient(135deg, #B5A492 0%, #9E8B77 100%);
-  --surface-accent-glow: rgba(158, 139, 119, 0.35);
-  --surface-accent-bg: rgba(158, 139, 119, 0.12);
+  --accent: #8B79AD;
+  --accent-hover: #AA99C9;
+  --accent-bg: rgba(139, 121, 173, 0.13);
+  --surface-accent: #8B79AD;
+  --surface-accent-grad: linear-gradient(135deg, #AA99C9 0%, #8B79AD 100%);
+  --surface-accent-glow: rgba(139, 121, 173, 0.32);
+  --surface-accent-bg: rgba(139, 121, 173, 0.13);
 
   display: flex;
   flex-direction: column;

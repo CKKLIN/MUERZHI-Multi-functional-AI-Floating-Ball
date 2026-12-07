@@ -25,6 +25,27 @@ pub struct CustomToolItem {
     pub modified_time: u64,
     pub file_size: u64,
     pub tool_url: Option<String>,
+    #[serde(default)]
+    pub is_builtin: bool,
+}
+
+/// 内置常驻工具列表（不依赖 custom-tools 目录，不可删除）
+pub fn builtin_resident_tools() -> Vec<CustomToolItem> {
+    vec![CustomToolItem {
+        id: "builtin_anti_revoke".to_string(),
+        name: "防撤回助手".to_string(),
+        file_name: "anti-revoke".to_string(),
+        relative_path: "builtin://anti-revoke".to_string(),
+        absolute_path: String::new(),
+        description: Some("支持微信 (3.x/4.x) 与 QQNT 一键开启防撤回补丁与备份还原".to_string()),
+        icon: Some("🛡️".to_string()),
+        width: Some(860.0),
+        height: Some(640.0),
+        modified_time: u64::MAX,
+        file_size: 0,
+        tool_url: None,
+        is_builtin: true,
+    }]
 }
 
 /// 自定义工具根目录：
@@ -187,20 +208,21 @@ fn build_tool_item(file_path: &Path, rel_path: &str) -> Option<CustomToolItem> {
         modified_time,
         file_size,
         tool_url,
+        is_builtin: false,
     })
 }
 
 /// 扫描工具目录，返回所有工具列表（同步版本，供托盘菜单与内部快速调用）
 pub fn list_custom_tools_sync(app: &AppHandle) -> Vec<CustomToolItem> {
+    let mut tools = builtin_resident_tools();
     let dir = match ensure_tools_dir(app) {
         Ok(d) => d,
-        Err(_) => return Vec::new(),
+        Err(_) => return tools,
     };
-    let mut tools = Vec::new();
 
     let entries = match fs::read_dir(&dir) {
         Ok(e) => e,
-        Err(_) => return Vec::new(),
+        Err(_) => return tools,
     };
 
     for entry in entries.flatten() {
@@ -232,8 +254,8 @@ pub fn list_custom_tools_sync(app: &AppHandle) -> Vec<CustomToolItem> {
         }
     }
 
-    // 按修改时间倒序排列（最近更新的排前面）
-    tools.sort_by(|a, b| b.modified_time.cmp(&a.modified_time));
+    // 按修改时间倒序排列（最近更新的排前面，常驻工具置顶）
+    tools.sort_by(|a, b| b.is_builtin.cmp(&a.is_builtin).then_with(|| b.modified_time.cmp(&a.modified_time)));
     tools
 }
 
@@ -360,15 +382,23 @@ pub fn get_initial_tool_tab() -> Option<CustomToolItem> {
 pub async fn open_custom_tool(app: AppHandle, relative_path: String) -> Result<(), String> {
     use tauri::Emitter;
 
-    let dir = ensure_tools_dir(&app).map_err(|e| e.to_string())?;
-    let target = dir.join(&relative_path);
-    if !target.is_file() {
-        return Err("工具文件不存在".to_string());
-    }
+    // 内置常驻工具直接构造元数据并打开多标签窗口
+    let tool_item = if let Some(builtin) = builtin_resident_tools()
+        .into_iter()
+        .find(|t| t.relative_path == relative_path)
+    {
+        builtin
+    } else {
+        let dir = ensure_tools_dir(&app).map_err(|e| e.to_string())?;
+        let target = dir.join(&relative_path);
+        if !target.is_file() {
+            return Err("工具文件不存在".to_string());
+        }
 
-    // 提取工具 meta
-    let tool_item = build_tool_item(&target, &relative_path)
-        .ok_or_else(|| "读取工具信息失败".to_string())?;
+        // 提取工具 meta
+        build_tool_item(&target, &relative_path)
+            .ok_or_else(|| "读取工具信息失败".to_string())?
+    };
 
     set_last_tool(tool_item.clone());
 

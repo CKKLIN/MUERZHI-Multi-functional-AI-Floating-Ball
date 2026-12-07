@@ -441,6 +441,14 @@ const muerzhiAPI = {
   getInitialToolTab: () => cmd<any>('get_initial_tool_tab'),
   onOpenToolTab: (cb: (tool: any) => void) => on('open-tool-tab', cb),
   showToolsWindow: () => cmd<void>('show_tools_window'),
+
+  // ===== Anti-Revoke =====
+  antiRevokeGetStatus: (customPaths?: { wechat?: string; weixin?: string; qqnt?: string }) =>
+    cmd<any[]>('anti_revoke_get_status', { customPaths: customPaths ?? null }),
+  antiRevokeApply: (appId: 'wechat' | 'weixin' | 'qqnt', customPath?: string) =>
+    cmd<any>('anti_revoke_apply', { appId, customPath: customPath ?? null }),
+  antiRevokeRestore: (appId: 'wechat' | 'weixin' | 'qqnt', customPath?: string) =>
+    cmd<any>('anti_revoke_restore', { appId, customPath: customPath ?? null }),
 }
 
 export function installApiBridge() {

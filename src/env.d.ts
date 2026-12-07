@@ -53,6 +53,31 @@ export interface CustomToolItem {
   modifiedTime: number
   fileSize: number
   toolUrl?: string
+  isBuiltin?: boolean
+}
+
+export type AntiRevokeAppId = 'wechat' | 'weixin' | 'qqnt'
+
+export interface AntiRevokeAppStatus {
+  appId: AntiRevokeAppId
+  name: string
+  processName: string
+  targetFileName: string
+  installed: boolean
+  installPath?: string | null
+  targetFilePath?: string | null
+  version?: string | null
+  isRunning: boolean
+  hasBackup: boolean
+  patchState: 'patched' | 'unpatched' | 'unsupported' | 'not_found'
+  matchedRuleRange?: string | null
+  message: string
+}
+
+export interface AntiRevokeActionResult {
+  success: boolean
+  message: string
+  status: AntiRevokeAppStatus
 }
 
 export type TodoType = 'todo' | 'memo'
@@ -285,6 +310,11 @@ export interface MuerzhiAPI {
   getInitialToolTab: () => Promise<CustomToolItem | null>
   onOpenToolTab: (cb: (tool: CustomToolItem) => void) => () => void
   showToolsWindow: () => Promise<void>
+
+  // Anti-Revoke / 防撤回助手
+  antiRevokeGetStatus: (customPaths?: { wechat?: string; weixin?: string; qqnt?: string }) => Promise<AntiRevokeAppStatus[]>
+  antiRevokeApply: (appId: AntiRevokeAppId, customPath?: string) => Promise<AntiRevokeActionResult>
+  antiRevokeRestore: (appId: AntiRevokeAppId, customPath?: string) => Promise<AntiRevokeActionResult>
 }
 
 export interface AgentSession {

@@ -2,6 +2,7 @@
 // 后续阶段按目录扩展（agent/ cooling/ media/ todo/ capture/ 见迁移计划 P3-P4）
 
 pub mod agent;
+pub mod anti_revoke;
 pub mod autostart;
 pub mod commands;
 pub mod cooling;

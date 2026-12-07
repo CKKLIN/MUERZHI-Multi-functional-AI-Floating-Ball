@@ -3,6 +3,7 @@
 // 自定义工具多标签运行宿主窗口：所有从工具箱打开的小工具共用本窗口，统一样式与 Layout
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import Layout from '../components/Layout.vue'
+import AntiRevokeTool from '../components/AntiRevokeTool.vue'
 import type { CustomToolItem } from '../env.d.ts'
 
 interface ToolTab {
@@ -11,6 +12,7 @@ interface ToolTab {
   icon?: string | null
   relativePath: string
   toolUrl: string
+  isBuiltin?: boolean
   refreshKey: number
 }
 
@@ -43,7 +45,8 @@ function addOrSwitchTab(tool: CustomToolItem) {
       name: tool.name || tool.fileName,
       icon: tool.icon,
       relativePath: tool.relativePath,
-      toolUrl: computeToolUrl(tool),
+      toolUrl: tool.isBuiltin ? '' : computeToolUrl(tool),
+      isBuiltin: !!tool.isBuiltin,
       refreshKey: Date.now(),
     }
     tabs.value.push(newTab)
@@ -78,6 +81,10 @@ function closeTab(id: string, e?: MouseEvent) {
 
 function refreshCurrentTab() {
   if (!activeTab.value) return
+  if (activeTab.value.isBuiltin) {
+    activeTab.value.refreshKey = Date.now()
+    return
+  }
   const iframe = document.getElementById(`iframe-${activeTab.value.id}`) as HTMLIFrameElement | null
   if (iframe) {
     const src = iframe.src
@@ -214,7 +221,7 @@ onUnmounted(() => {
         <button
           class="tool-btn"
           title="在默认浏览器中打开"
-          :disabled="!activeTab"
+          :disabled="!activeTab || activeTab.isBuiltin"
           @click="openInBrowser"
         >
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -256,17 +263,24 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <!-- 多工具 iframe 保活容器（v-show 保证切换时不销毁 DOM、不丢用户输入状态） -->
+      <!-- 多工具保活容器（v-show 保证切换时不销毁 DOM、不丢用户输入状态） -->
       <div v-else class="iframes-wrapper">
-        <iframe
-          v-for="tab in tabs"
-          :key="tab.id"
-          :id="`iframe-${tab.id}`"
-          v-show="tab.id === activeTabId"
-          :src="tab.toolUrl"
-          class="tool-frame"
-          allow="camera; microphone; display-capture; clipboard-read; clipboard-write; autoplay; fullscreen"
-        />
+        <template v-for="tab in tabs" :key="tab.id">
+          <AntiRevokeTool
+            v-if="tab.relativePath === 'builtin://anti-revoke'"
+            :key="`${tab.id}-${tab.refreshKey}`"
+            v-show="tab.id === activeTabId"
+            class="tool-frame"
+          />
+          <iframe
+            v-else
+            :id="`iframe-${tab.id}`"
+            v-show="tab.id === activeTabId"
+            :src="tab.toolUrl"
+            class="tool-frame"
+            allow="camera; microphone; display-capture; clipboard-read; clipboard-write; autoplay; fullscreen"
+          />
+        </template>
       </div>
     </div>
   </Layout>
@@ -535,9 +549,13 @@ onUnmounted(() => {
   --text-primary: #1d1d1f;
   --text-secondary: #56565c;
   --text-muted: #8d8d93;
-  --accent: #A27B5C;           /* 莫兰迪暖赭落日木 */
-  --accent-hover: #8e684a;
-  --accent-bg: rgba(162, 123, 92, 0.12);
+  --accent: #DF8E42;           /* 蜜杏暖橙 */
+  --accent-hover: #F0AC69;
+  --accent-bg: rgba(223, 142, 66, 0.13);
+  --surface-accent: #DF8E42;
+  --surface-accent-grad: linear-gradient(135deg, #F0AC69 0%, #DF8E42 100%);
+  --surface-accent-glow: rgba(223, 142, 66, 0.32);
+  --surface-accent-bg: rgba(223, 142, 66, 0.13);
   --border: #eaeaef;
   --border-light: #d4d4d9;
 }

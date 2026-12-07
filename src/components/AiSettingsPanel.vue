@@ -504,11 +504,14 @@ onUnmounted(() => {
 
 <style scoped>
 .ai-settings-panel {
-  /* AI 窗口主题色 = 莫兰迪鼠尾草青，覆盖全局默认红 */
-  --surface-accent: #5E9387;
-  --surface-accent-grad: linear-gradient(135deg, #78AFA3 0%, #5E9387 100%);
-  --surface-accent-glow: rgba(94, 147, 135, 0.35);
-  --surface-accent-bg: rgba(94, 147, 135, 0.12);
+  /* AI 窗口主题色 = 薄荷翡翠，覆盖全局默认红 */
+  --accent: #2FA68C;
+  --accent-hover: #54C4AC;
+  --accent-bg: rgba(47, 166, 140, 0.13);
+  --surface-accent: #2FA68C;
+  --surface-accent-grad: linear-gradient(135deg, #54C4AC 0%, #2FA68C 100%);
+  --surface-accent-glow: rgba(47, 166, 140, 0.32);
+  --surface-accent-bg: rgba(47, 166, 140, 0.13);
 
   display: flex;
   flex-direction: column;
