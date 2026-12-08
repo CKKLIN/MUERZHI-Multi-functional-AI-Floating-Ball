@@ -1,6 +1,6 @@
 [package]
 name = "muerzhi"
-version = "2.3.1"
+version = "2.3.3"
 description = "MUERZHI 万能 AI 悬浮球 — Tauri 后端"
 authors = ["muerzhi"]
 edition = "2021"
@@ -30,6 +30,8 @@ tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-log = "2"
+tauri-plugin-updater = "2"
+reqwest = { version = "0.13", features = ["json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 log = "0.4"

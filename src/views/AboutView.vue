@@ -7,6 +7,11 @@ import { t } from '../stores/i18n'
 // 版本号从 Rust 侧取（tauri.conf.json 的 package.version）；
 // 之前模板直接引用未定义的 appVersion，页面版本号一直空白。
 const appVersion = ref('')
+const updateChecking = ref(false)
+const updateInstalling = ref(false)
+const updateStatusText = ref('')
+const updateActionType = ref<'none' | 'github' | 'gitee'>('none')
+const updateGiteeUrl = ref('')
 
 onMounted(async () => {
   try {
@@ -19,6 +24,47 @@ onMounted(async () => {
 function close() { window.muerzhiAPI.closeAboutWindow() }
 function openRepo() {
   window.muerzhiAPI.openExternal('https://github.com/CKKLIN/MUERZHI-Multi-functional-AI-Floating-Ball')
+}
+
+async function handleCheckUpdate() {
+  if (updateChecking.value || updateInstalling.value) return
+  updateChecking.value = true
+  updateStatusText.value = '正在检查更新...'
+  updateActionType.value = 'none'
+  try {
+    const res = await window.muerzhiAPI.checkForUpdates()
+    if (res.status === 'github_available' && res.latestVersion) {
+      updateStatusText.value = `发现新版本 v${res.latestVersion}（GitHub）`
+      updateActionType.value = 'github'
+    } else if (res.status === 'gitee_available' && res.latestVersion) {
+      updateStatusText.value = `发现新版本 v${res.latestVersion}（Gitee 通道）`
+      updateActionType.value = 'gitee'
+      updateGiteeUrl.value = res.downloadUrl || 'https://gitee.com/CKKLIN/MUERZHI-Multi-functional-AI-Floating-Ball/releases'
+    } else if (res.status === 'up_to_date') {
+      updateStatusText.value = `当前已是最新版本 v${res.currentVersion}`
+    } else {
+      updateStatusText.value = res.message ? `检查失败: ${res.message}` : '检查更新失败，请稍后重试'
+    }
+  } catch (e) {
+    updateStatusText.value = `检查失败: ${String(e)}`
+  } finally {
+    updateChecking.value = false
+  }
+}
+
+async function handleApplyUpdate() {
+  if (updateActionType.value === 'github') {
+    updateInstalling.value = true
+    updateStatusText.value = '正在下载并安装更新，完成后将自动重启...'
+    try {
+      await window.muerzhiAPI.installGithubUpdate()
+    } catch (e) {
+      updateStatusText.value = `更新失败: ${String(e)}`
+      updateInstalling.value = false
+    }
+  } else if (updateActionType.value === 'gitee' && updateGiteeUrl.value) {
+    window.muerzhiAPI.openExternal(updateGiteeUrl.value)
+  }
 }
 </script>
 
@@ -42,7 +88,23 @@ function openRepo() {
       <div class="divider"></div>
       <div class="dev-label">{{ t('settings.about.author') }}</div>
       <div class="dev-name">muerzhi</div>
-      <button class="repo-btn" @click="openRepo">{{ t('settings.about.github') }}</button>
+      <div class="btn-row">
+        <button class="repo-btn" :disabled="updateChecking || updateInstalling" @click="handleCheckUpdate">
+          {{ updateChecking ? '检查中...' : '检查更新' }}
+        </button>
+        <button class="repo-btn" @click="openRepo">{{ t('settings.about.github') }}</button>
+      </div>
+      <div v-if="updateStatusText" class="update-status">
+        <span>{{ updateStatusText }}</span>
+        <button
+          v-if="updateActionType !== 'none'"
+          class="update-action-btn"
+          :disabled="updateInstalling"
+          @click="handleApplyUpdate"
+        >
+          {{ updateActionType === 'github' ? (updateInstalling ? '更新中...' : '立即更新') : '前往下载' }}
+        </button>
+      </div>
     </div>
   </div>
 </template>
@@ -59,7 +121,6 @@ function openRepo() {
   border: 1px solid var(--border);
   box-sizing: border-box;
   background: var(--bg-surface, #eaeaec);
-  
 }
 
 .titlebar {
@@ -69,7 +130,6 @@ function openRepo() {
   align-items: center;
   justify-content: space-between;
   border-bottom: 1px solid var(--border);
-  
   flex-shrink: 0;
 }
 
@@ -146,9 +206,15 @@ function openRepo() {
   color: var(--text-primary);
 }
 
-.repo-btn {
+.btn-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-top: 10px;
-  padding: 8px 18px;
+}
+
+.repo-btn {
+  padding: 8px 16px;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--bg-hover);
@@ -158,8 +224,37 @@ function openRepo() {
   transition: all var(--transition);
 }
 
-.repo-btn:hover {
+.repo-btn:hover:not(:disabled) {
   background: var(--bg-active, #dedee6);
   transform: translateY(-1px);
+}
+
+.repo-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.update-status {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.update-action-btn {
+  padding: 4px 10px;
+  border: none;
+  border-radius: 8px;
+  background: var(--accent, #df8e42);
+  color: #fff;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.update-action-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 </style>

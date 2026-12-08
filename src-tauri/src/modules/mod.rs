@@ -12,4 +12,5 @@ pub mod recording;
 pub mod settings;
 pub mod todo;
 pub mod tools;
+pub mod updater;
 pub mod windows;

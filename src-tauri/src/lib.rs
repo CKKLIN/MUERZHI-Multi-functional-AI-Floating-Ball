@@ -18,6 +18,10 @@ static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if std::env::args().any(|a| a == "--cleanup-hooks") {
+        modules::agent::hooks::uninstall_all_headless();
+        return;
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             // 与 Electron 版 second-instance 行为一致：已有实例拉起设置窗口。
@@ -56,6 +60,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         // local-video:// 流式回放协议（录制历史点开成品）。此前从未注册 —— 前端一直在
         // 用 local-video:/// 播放，请求无人应答 → 点历史视频必黑屏。
         // Windows 上 wry 把它映射成 http://local-video.localhost/* 拦截后原样转回
@@ -118,6 +123,8 @@ pub fn run() {
             modules::windows::open_external,
             modules::windows::open_local_path,
             modules::windows::open_log_dir,
+            modules::updater::check_for_updates,
+            modules::updater::install_github_update,
             // P4 实装：截图 / 显示器源（缩略图）/ 音频设备枚举
             modules::commands::screen::take_screenshot,
             modules::commands::screen::get_sources,
@@ -301,6 +308,12 @@ pub fn run() {
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 modules::agent::bridge::start(handle).await;
+            });
+
+            // 自动更新：启动后异步检测 GitHub Releases（主通道）+ Gitee API（兜底）
+            let update_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                modules::updater::check_on_startup(update_handle).await;
             });
 
             Ok(())

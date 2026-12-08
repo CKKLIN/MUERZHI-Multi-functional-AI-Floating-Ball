@@ -449,6 +449,18 @@ const muerzhiAPI = {
     cmd<any>('anti_revoke_apply', { appId, customPath: customPath ?? null }),
   antiRevokeRestore: (appId: 'wechat' | 'weixin' | 'qqnt', customPath?: string) =>
     cmd<any>('anti_revoke_restore', { appId, customPath: customPath ?? null }),
+
+  // ===== Updater =====
+  checkForUpdates: () => cmd<{
+    status: 'up_to_date' | 'github_available' | 'gitee_available' | 'error'
+    source: 'github' | 'gitee' | 'none'
+    currentVersion: string
+    latestVersion: string | null
+    notes: string | null
+    downloadUrl: string | null
+    message: string | null
+  }>('check_for_updates'),
+  installGithubUpdate: () => cmd<void>('install_github_update'),
 }
 
 export function installApiBridge() {

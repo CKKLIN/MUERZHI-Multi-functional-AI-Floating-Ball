@@ -315,6 +315,20 @@ export interface MuerzhiAPI {
   antiRevokeGetStatus: (customPaths?: { wechat?: string; weixin?: string; qqnt?: string }) => Promise<AntiRevokeAppStatus[]>
   antiRevokeApply: (appId: AntiRevokeAppId, customPath?: string) => Promise<AntiRevokeActionResult>
   antiRevokeRestore: (appId: AntiRevokeAppId, customPath?: string) => Promise<AntiRevokeActionResult>
+
+  // Updater / 自动更新
+  checkForUpdates: () => Promise<UpdateCheckResult>
+  installGithubUpdate: () => Promise<void>
+}
+
+export interface UpdateCheckResult {
+  status: 'up_to_date' | 'github_available' | 'gitee_available' | 'error'
+  source: 'github' | 'gitee' | 'none'
+  currentVersion: string
+  latestVersion: string | null
+  notes: string | null
+  downloadUrl: string | null
+  message: string | null
 }
 
 export interface AgentSession {

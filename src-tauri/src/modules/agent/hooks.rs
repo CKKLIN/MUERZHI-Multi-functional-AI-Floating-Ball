@@ -347,6 +347,17 @@ pub fn uninstall(_app: &AppHandle) -> Result<(), String> {
     }
 }
 
+/// 供卸载器（`muerzhi.exe --cleanup-hooks`）无 GUI 清理全部 Agent 配置文件中的注入项
+pub fn uninstall_all_headless() {
+    if settings_path().exists() {
+        let mut settings = read_settings();
+        remove_old_hooks(&mut settings);
+        let _ = write_settings(&settings);
+    }
+    let _ = uninstall_antigravity();
+    let _ = uninstall_zcode();
+}
+
 /// 是否已安装（抽查 SessionStart 的命令串）
 ///
 /// 遍历**所有** group：install 改成「追加自家 group 到末尾」后，用户自己配的 hook

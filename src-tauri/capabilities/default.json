@@ -27,6 +27,7 @@
     "log:default",
     "global-shortcut:allow-is-registered",
     "autostart:default",
-    "opener:default"
+    "opener:default",
+    "updater:default"
   ]
 }
