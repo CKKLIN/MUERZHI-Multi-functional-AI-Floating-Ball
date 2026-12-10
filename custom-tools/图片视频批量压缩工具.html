@@ -1,0 +1,2754 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>图片与视频批量压缩工具</title>
+  <style>
+    :root {
+      --apple-bg: #f5f5f7;
+      --apple-card: rgba(255, 255, 255, 0.9);
+      --apple-card-solid: #ffffff;
+      --apple-border: rgba(0, 0, 0, 0.08);
+      --apple-border-light: rgba(0, 0, 0, 0.05);
+      --apple-text: #1d1d1f;
+      --apple-text-secondary: #6e6e73;
+      --apple-text-tertiary: #a1a1a6;
+      --apple-blue: #0071e3;
+      --apple-blue-hover: #0077ed;
+      --apple-blue-active: #006edb;
+      --apple-blue-light: rgba(0, 113, 227, 0.09);
+      --apple-green: #28cd41;
+      --apple-green-dark: #1f9d32;
+      --apple-green-light: rgba(40, 205, 65, 0.12);
+      --apple-orange: #ff9500;
+      --apple-orange-light: rgba(255, 149, 0, 0.12);
+      --apple-red: #ff3b30;
+      --apple-red-light: rgba(255, 59, 48, 0.1);
+      --apple-gray-btn: rgba(0, 0, 0, 0.05);
+      --apple-gray-btn-hover: rgba(0, 0, 0, 0.09);
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 18px;
+      --radius-pill: 980px;
+      --shadow-ambient: 0 4px 24px -2px rgba(0, 0, 0, 0.04), 0 1px 2px 0 rgba(0, 0, 0, 0.02);
+      --shadow-hover: 0 12px 32px -4px rgba(0, 0, 0, 0.08), 0 2px 6px 0 rgba(0, 0, 0, 0.03);
+      --ease-apple: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background-color: var(--apple-bg);
+      background-image: radial-gradient(60% 40% at 50% 0%, rgba(0, 113, 227, 0.055) 0%, rgba(245, 245, 247, 0) 100%);
+      color: var(--apple-text);
+      min-height: 100vh;
+      line-height: 1.45;
+      padding: 16px 22px 32px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .app-shell {
+      max-width: 1460px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* 顶部栏 */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      background: var(--apple-card);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--apple-border);
+      border-radius: var(--radius-lg);
+      padding: 14px 20px;
+      box-shadow: var(--shadow-ambient);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #0071e3 0%, #34aadc 100%);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      box-shadow: 0 4px 12px rgba(0, 113, 227, 0.25);
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--apple-text);
+    }
+
+    .brand-sub {
+      font-size: 12.5px;
+      color: var(--apple-text-secondary);
+      margin-top: 2px;
+    }
+
+    .stats-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .stat-pill {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--apple-bg);
+      border: 1px solid var(--apple-border-light);
+      border-radius: var(--radius-pill);
+      padding: 6px 14px;
+      font-size: 12.5px;
+      color: var(--apple-text-secondary);
+    }
+
+    .stat-pill strong {
+      color: var(--apple-text);
+      font-weight: 600;
+    }
+
+    .stat-pill.saved strong {
+      color: var(--apple-green-dark);
+    }
+
+    /* 主工作区左右分栏 */
+    .workspace {
+      display: grid;
+      grid-template-columns: 336px 1fr;
+      gap: 14px;
+      align-items: start;
+    }
+
+    @media (max-width: 980px) {
+      .workspace {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .panel {
+      background: var(--apple-card);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--apple-border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-ambient);
+      overflow: hidden;
+    }
+
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 14px;
+      position: sticky;
+      top: 14px;
+    }
+
+    /* 拖拽上传区 */
+    .dropzone {
+      border: 1.5px dashed rgba(0, 113, 227, 0.35);
+      border-radius: var(--radius-md);
+      background: rgba(0, 113, 227, 0.03);
+      padding: 20px 14px;
+      text-align: center;
+      transition: all 0.2s var(--ease-apple);
+      cursor: pointer;
+    }
+
+    .dropzone:hover,
+    .dropzone.dragover {
+      border-color: var(--apple-blue);
+      background: rgba(0, 113, 227, 0.08);
+      transform: translateY(-1px);
+    }
+
+    .dropzone-icon {
+      font-size: 28px;
+      margin-bottom: 6px;
+    }
+
+    .dropzone-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--apple-text);
+    }
+
+    .dropzone-desc {
+      font-size: 12px;
+      color: var(--apple-text-secondary);
+      margin-top: 4px;
+    }
+
+    .upload-btns {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    /* 按钮 */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border: none;
+      border-radius: var(--radius-sm);
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.18s var(--ease-apple);
+      font-family: inherit;
+      white-space: nowrap;
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      transform: none !important;
+    }
+
+    .btn-primary {
+      background: var(--apple-blue);
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(0, 113, 227, 0.25);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--apple-blue-hover);
+      transform: translateY(-1px);
+    }
+
+    .btn-success {
+      background: var(--apple-green-dark);
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(31, 157, 50, 0.22);
+    }
+
+    .btn-success:hover:not(:disabled) {
+      background: #1a882b;
+      transform: translateY(-1px);
+    }
+
+    .btn-danger {
+      background: var(--apple-red-light);
+      color: var(--apple-red);
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background: rgba(255, 59, 48, 0.18);
+    }
+
+    .btn-secondary {
+      background: var(--apple-gray-btn);
+      color: var(--apple-text);
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background: var(--apple-gray-btn-hover);
+    }
+
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 12px;
+      border-radius: 7px;
+    }
+
+    /* 设置分组 */
+    .setting-card {
+      background: var(--apple-card-solid);
+      border: 1px solid var(--apple-border-light);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .setting-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--apple-text);
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--apple-border-light);
+    }
+
+    .setting-header.collapsible {
+      cursor: pointer;
+      user-select: none;
+      margin: -4px -6px;
+      padding: 4px 6px 8px;
+      border-radius: 8px;
+      transition: background 0.15s;
+    }
+
+    .setting-header.collapsible:hover {
+      background: rgba(0, 0, 0, 0.025);
+    }
+
+    .setting-card.collapsed .setting-header.collapsible {
+      border-bottom-color: transparent;
+      padding-bottom: 4px;
+      margin-bottom: -4px;
+    }
+
+    .setting-body {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .setting-card.collapsed .setting-body {
+      display: none;
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .collapse-chevron {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      font-size: 11px;
+      color: var(--apple-text-secondary);
+      transition: transform 0.2s var(--ease-apple);
+    }
+
+    .setting-card.collapsed .collapse-chevron {
+      transform: rotate(-90deg);
+    }
+
+    .setting-summary {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--apple-text-secondary);
+      display: none;
+    }
+
+    .setting-card.collapsed .setting-summary {
+      display: inline;
+    }
+
+    .setting-tag {
+      font-size: 11px;
+      font-weight: 500;
+      padding: 2px 8px;
+      border-radius: var(--radius-pill);
+      background: var(--apple-blue-light);
+      color: var(--apple-blue);
+    }
+
+    .form-row {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .form-label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      color: var(--apple-text-secondary);
+    }
+
+    .form-label-row strong {
+      color: var(--apple-text);
+      font-weight: 600;
+    }
+
+    select, input[type="number"] {
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--apple-border);
+      background: var(--apple-bg);
+      color: var(--apple-text);
+      font-size: 12.5px;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+
+    select:focus, input[type="number"]:focus {
+      border-color: var(--apple-blue);
+      background: #fff;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--apple-blue);
+      cursor: pointer;
+    }
+
+    .seg-control {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+      background: var(--apple-bg);
+      padding: 3px;
+      border-radius: 9px;
+      border: 1px solid var(--apple-border-light);
+    }
+
+    .seg-btn {
+      border: none;
+      background: transparent;
+      padding: 5px 8px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--apple-text-secondary);
+      cursor: pointer;
+      transition: all 0.15s;
+      font-family: inherit;
+    }
+
+    .seg-btn.active {
+      background: #fff;
+      color: var(--apple-text);
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    }
+
+    .preset-chips {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+      margin-top: 2px;
+    }
+
+    .chip-btn {
+      border: 1px solid var(--apple-border);
+      background: var(--apple-bg);
+      color: var(--apple-text-secondary);
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s;
+      font-family: inherit;
+    }
+
+    .chip-btn:hover {
+      border-color: var(--apple-blue);
+      color: var(--apple-blue);
+      background: var(--apple-blue-light);
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      color: var(--apple-text);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .checkbox-row input[type="checkbox"] {
+      width: 15px;
+      height: 15px;
+      accent-color: var(--apple-blue);
+      cursor: pointer;
+    }
+
+    .action-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .action-row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    /* 右侧文件列表区 */
+    .main-panel {
+      display: flex;
+      flex-direction: column;
+      min-height: 580px;
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--apple-border-light);
+      background: rgba(255, 255, 255, 0.6);
+    }
+
+    .tabs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--apple-bg);
+      padding: 4px;
+      border-radius: 10px;
+    }
+
+    .tab-btn {
+      border: none;
+      background: transparent;
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--apple-text-secondary);
+      cursor: pointer;
+      transition: all 0.15s;
+      font-family: inherit;
+    }
+
+    .tab-btn.active {
+      background: #fff;
+      color: var(--apple-text);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+    }
+
+    .batch-progress-wrap {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 20px;
+      background: rgba(0, 113, 227, 0.05);
+      border-bottom: 1px solid var(--apple-border-light);
+      font-size: 12.5px;
+    }
+
+    .batch-progress-wrap.visible {
+      display: flex;
+    }
+
+    .progress-track {
+      flex: 1;
+      height: 7px;
+      background: rgba(0, 0, 0, 0.08);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #0071e3, #34aadc);
+      border-radius: 99px;
+      transition: width 0.2s ease;
+    }
+
+    .file-list {
+      padding: 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex: 1;
+    }
+
+    .empty-state {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 60px 20px;
+      color: var(--apple-text-secondary);
+    }
+
+    .empty-state-icon {
+      font-size: 46px;
+      margin-bottom: 12px;
+      opacity: 0.75;
+    }
+
+    .empty-state-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--apple-text);
+      margin-bottom: 6px;
+    }
+
+    .empty-state-desc {
+      font-size: 13px;
+      max-width: 420px;
+      line-height: 1.6;
+    }
+
+    /* 单个文件项 */
+    .file-item {
+      display: grid;
+      grid-template-columns: 68px minmax(180px, 1fr) auto auto;
+      gap: 14px;
+      align-items: center;
+      background: var(--apple-card-solid);
+      border: 1px solid var(--apple-border-light);
+      border-radius: var(--radius-md);
+      padding: 11px 14px;
+      transition: all 0.2s var(--ease-apple);
+    }
+
+    .file-item:hover {
+      border-color: var(--apple-border);
+      box-shadow: var(--shadow-ambient);
+    }
+
+    .thumb-box {
+      width: 68px;
+      height: 52px;
+      border-radius: 8px;
+      background: var(--apple-bg);
+      overflow: hidden;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--apple-border-light);
+      flex-shrink: 0;
+    }
+
+    .thumb-box img,
+    .thumb-box video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .type-badge {
+      position: absolute;
+      bottom: 3px;
+      right: 3px;
+      font-size: 10px;
+      font-weight: 600;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(0, 0, 0, 0.68);
+      color: #fff;
+      backdrop-filter: blur(4px);
+    }
+
+    .file-info {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .file-name-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .file-name {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--apple-text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .status-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: var(--radius-pill);
+      flex-shrink: 0;
+    }
+
+    .status-pending {
+      background: var(--apple-gray-btn);
+      color: var(--apple-text-secondary);
+    }
+
+    .status-processing {
+      background: var(--apple-blue-light);
+      color: var(--apple-blue);
+    }
+
+    .status-done {
+      background: var(--apple-green-light);
+      color: var(--apple-green-dark);
+    }
+
+    .status-kept {
+      background: var(--apple-orange-light);
+      color: #b86b00;
+    }
+
+    .status-error {
+      background: var(--apple-red-light);
+      color: var(--apple-red);
+    }
+
+    .file-meta {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--apple-text-secondary);
+    }
+
+    .size-arrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .saved-badge {
+      font-weight: 600;
+      color: var(--apple-green-dark);
+    }
+
+    .saved-badge.negative {
+      color: var(--apple-orange);
+    }
+
+    .item-progress-track {
+      height: 4px;
+      background: rgba(0, 0, 0, 0.06);
+      border-radius: 99px;
+      overflow: hidden;
+      margin-top: 2px;
+    }
+
+    .item-progress-fill {
+      height: 100%;
+      background: var(--apple-blue);
+      width: 0%;
+      transition: width 0.15s linear;
+    }
+
+    .file-size-col {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 2px;
+      min-width: 132px;
+      padding-right: 4px;
+    }
+
+    .size-orig {
+      font-size: 11.5px;
+      color: var(--apple-text-secondary);
+    }
+
+    .size-after {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--apple-text);
+    }
+
+    .size-pct-pill {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: var(--radius-pill);
+      background: var(--apple-green-light);
+      color: var(--apple-green-dark);
+    }
+
+    .size-pct-pill.negative {
+      background: var(--apple-orange-light);
+      color: #b86b00;
+    }
+
+    .size-pct-pill.est {
+      background: var(--apple-blue-light);
+      color: var(--apple-blue);
+    }
+
+    .file-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    @media (max-width: 760px) {
+      .file-item {
+        grid-template-columns: 60px 1fr;
+      }
+      .file-size-col {
+        grid-column: 1 / -1;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        padding-top: 4px;
+        border-top: 1px dashed var(--apple-border-light);
+      }
+      .file-actions {
+        grid-column: 1 / -1;
+        justify-content: flex-start;
+      }
+    }
+
+    /* 预览弹窗 */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      padding: 20px;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-card {
+      background: #fff;
+      border-radius: var(--radius-lg);
+      width: 100%;
+      max-width: 960px;
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.25);
+    }
+
+    .modal-header {
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--apple-border-light);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .modal-title {
+      font-size: 15px;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .modal-body {
+      padding: 18px 20px;
+      overflow: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      background: var(--apple-bg);
+    }
+
+    .compare-stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .compare-stat-box {
+      background: #fff;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--apple-border-light);
+      font-size: 12.5px;
+    }
+
+    .compare-stat-box span {
+      display: block;
+      color: var(--apple-text-secondary);
+      font-size: 11.5px;
+    }
+
+    .compare-stat-box strong {
+      font-size: 15px;
+      color: var(--apple-text);
+    }
+
+    /* 图片左右滑块对比器 */
+    .img-compare-wrap {
+      position: relative;
+      width: 100%;
+      height: 460px;
+      background: repeating-conic-gradient(#e9e9ec 0% 25%, #f5f5f7 0% 50%) 50% / 20px 20px;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--apple-border);
+      user-select: none;
+    }
+
+    .img-compare-layer {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .img-compare-layer img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      pointer-events: none;
+    }
+
+    .img-compare-before {
+      clip-path: inset(0 50% 0 0);
+    }
+
+    .compare-label {
+      position: absolute;
+      top: 12px;
+      padding: 4px 10px;
+      border-radius: 99px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: rgba(0, 0, 0, 0.65);
+      color: #fff;
+      z-index: 3;
+      pointer-events: none;
+    }
+
+    .compare-label.left { left: 12px; }
+    .compare-label.right { right: 12px; }
+
+    .compare-divider {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 2px;
+      background: #fff;
+      box-shadow: 0 0 8px rgba(0, 0, 0, 0.4);
+      z-index: 4;
+      cursor: ew-resize;
+    }
+
+    .compare-handle {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: #fff;
+      color: var(--apple-text);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .video-compare-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    @media (max-width: 720px) {
+      .video-compare-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .video-compare-card {
+      background: #fff;
+      border-radius: 12px;
+      padding: 12px;
+      border: 1px solid var(--apple-border-light);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .video-compare-card video {
+      width: 100%;
+      max-height: 320px;
+      border-radius: 8px;
+      background: #000;
+    }
+
+    .hint-note {
+      font-size: 11.5px;
+      color: var(--apple-text-secondary);
+      line-height: 1.5;
+      background: rgba(0, 0, 0, 0.03);
+      padding: 8px 10px;
+      border-radius: 8px;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶部栏 -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">⚡</div>
+        <div>
+          <div class="brand-title">图片与视频批量压缩工具</div>
+          <div class="brand-sub">纯浏览器本地处理 · 隐私不上传 · 支持图片 / 视频混合批量压缩与 ZIP 打包下载</div>
+        </div>
+      </div>
+      <div class="stats-bar">
+        <div class="stat-pill">队列文件 <strong id="statTotal">0</strong></div>
+        <div class="stat-pill">已完成 <strong id="statDone">0</strong></div>
+        <div class="stat-pill">体积变化 <strong id="statVolume">0 B → 0 B</strong></div>
+        <div class="stat-pill saved">累计节省 <strong id="statSaved">0 B (0%)</strong></div>
+      </div>
+    </header>
+
+    <!-- 主工作区 -->
+    <div class="workspace">
+      <!-- 左侧控制面板 -->
+      <aside class="panel sidebar">
+        <!-- 上传区 -->
+        <div class="dropzone" id="dropzone">
+          <div class="dropzone-icon">📦</div>
+          <div class="dropzone-title">拖拽图片或视频到这里</div>
+          <div class="dropzone-desc">支持 JPG / PNG / WebP / BMP 与 MP4 / WebM / MOV</div>
+          <div class="upload-btns">
+            <button type="button" class="btn btn-primary btn-sm" id="btnSelectFiles">选择文件</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnSelectFolder">选择文件夹</button>
+          </div>
+          <input type="file" id="fileInput" multiple accept="image/*,video/*" class="hidden">
+          <input type="file" id="folderInput" webkitdirectory directory multiple class="hidden">
+        </div>
+
+        <!-- 图片设置 (可收起/展开) -->
+        <div class="setting-card" id="imgSettingCard">
+          <div class="setting-header collapsible" id="imgSettingHeader" title="点击展开或收起图片压缩设置">
+            <span>🖼️ 图片压缩设置</span>
+            <div class="header-right">
+              <span class="setting-summary" id="imgSettingSummary">WebP · 80%</span>
+              <span class="setting-tag">极速并发</span>
+              <span class="collapse-chevron">▾</span>
+            </div>
+          </div>
+
+          <div class="setting-body">
+
+          <div class="form-row">
+            <div class="form-label-row">
+              <span>输出格式</span>
+            </div>
+            <select id="imgFormat">
+              <option value="keep">保持原格式</option>
+              <option value="image/webp" selected>WebP（推荐，体积最小）</option>
+              <option value="image/jpeg">JPEG（通用兼容性好）</option>
+              <option value="image/png">PNG（无损透明）</option>
+            </select>
+          </div>
+
+          <div class="form-row">
+            <div class="form-label-row">
+              <span>压缩方式</span>
+            </div>
+            <div class="seg-control" id="imgModeSeg">
+              <button type="button" class="seg-btn active" data-val="quality">按画质调节</button>
+              <button type="button" class="seg-btn" data-val="targetSize">按目标大小</button>
+            </div>
+            <input type="hidden" id="imgMode" value="quality">
+          </div>
+
+          <div class="form-row" id="imgQualityRow">
+            <div class="form-label-row">
+              <span>画质强度</span>
+              <strong id="imgQualityVal">80%</strong>
+            </div>
+            <input type="range" id="imgQuality" min="5" max="100" step="1" value="80">
+          </div>
+
+          <div class="form-row hidden" id="imgTargetSizeRow">
+            <div class="form-label-row">
+              <span>目标体积比例（原大小）</span>
+              <strong id="imgTargetPctVal">40%</strong>
+            </div>
+            <input type="range" id="imgTargetPct" min="5" max="95" step="1" value="40">
+          </div>
+
+          <div class="form-row">
+            <div class="form-label-row">
+              <span>尺寸缩放</span>
+            </div>
+            <select id="imgMaxWidth">
+              <option value="0" selected>保持原尺寸</option>
+              <option value="1920">最大宽度 1920px</option>
+              <option value="1280">最大宽度 1280px</option>
+              <option value="800">最大宽度 800px</option>
+              <option value="custom">自定义最大宽度...</option>
+            </select>
+          </div>
+
+          <div class="form-row hidden" id="imgCustomWidthRow">
+            <div class="form-label-row">
+              <span>自定义最大宽度 (px)</span>
+            </div>
+            <input type="number" id="imgCustomWidth" min="100" max="8000" value="1000">
+          </div>
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="keepSmaller" checked>
+            <span>若压缩后更大，自动保留原文件</span>
+          </label>
+          </div>
+        </div>
+
+        <!-- 视频设置 (可收起/展开) -->
+        <div class="setting-card collapsed" id="videoSettingCard">
+          <div class="setting-header collapsible" id="videoSettingHeader" title="点击展开或收起视频压缩设置">
+            <span>🎬 视频压缩设置</span>
+            <div class="header-right">
+              <span class="setting-summary" id="videoSettingSummary">720p · 1.2M</span>
+              <span class="setting-tag" id="videoCodecTag">检测中</span>
+              <span class="collapse-chevron">▾</span>
+            </div>
+          </div>
+
+          <div class="setting-body">
+            <div class="form-row">
+              <div class="form-label-row">
+                <span>压缩方式</span>
+              </div>
+              <div class="seg-control" id="videoModeSeg">
+                <button type="button" class="seg-btn active" data-val="bitrate">自定义码率</button>
+                <button type="button" class="seg-btn" data-val="targetSize">按目标大小</button>
+              </div>
+              <input type="hidden" id="videoMode" value="bitrate">
+            </div>
+
+            <div class="form-row" id="videoBitrateRow">
+              <div class="form-label-row">
+                <span>视频码率</span>
+                <strong id="videoBitrateVal">1.2 Mbps</strong>
+              </div>
+              <input type="range" id="videoBitrateRange" min="200" max="5000" step="100" value="1200">
+            </div>
+
+            <div class="form-row hidden" id="videoTargetSizeRow">
+              <div class="form-label-row">
+                <span>目标体积比例（原大小）</span>
+                <strong id="videoTargetPctVal">40%</strong>
+              </div>
+              <input type="range" id="videoTargetPct" min="10" max="95" step="1" value="40">
+            </div>
+
+            <div class="form-row">
+              <div class="form-label-row">
+                <span>输出分辨率</span>
+              </div>
+              <select id="videoMaxHeight">
+                <option value="0">保持原分辨率</option>
+                <option value="1080">最高 1080p</option>
+                <option value="720" selected>最高 720p（推荐）</option>
+                <option value="480">最高 480p</option>
+                <option value="360">最高 360p</option>
+              </select>
+            </div>
+
+            <div class="form-row">
+              <div class="form-label-row">
+                <span>输出帧率 (FPS)</span>
+              </div>
+              <select id="videoFps">
+                <option value="30" selected>30 fps（流畅）</option>
+                <option value="24">24 fps（电影感）</option>
+                <option value="15">15 fps（更省空间）</option>
+              </select>
+            </div>
+
+            <label class="checkbox-row">
+              <input type="checkbox" id="videoMute">
+              <span>移除音频轨（静音可显著减小体积）</span>
+            </label>
+
+            <div class="hint-note">
+              视频采用浏览器原生硬件/软件编码重录制，压缩耗时约等于视频播放时长，处理期间请勿关闭页面。
+            </div>
+          </div>
+        </div>
+
+        <!-- 操作按钮 -->
+        <div class="action-stack">
+          <button type="button" class="btn btn-primary" id="btnStartAll" disabled>开始批量压缩</button>
+          <button type="button" class="btn btn-danger hidden" id="btnStopAll">停止压缩</button>
+          <div class="action-row-2">
+            <button type="button" class="btn btn-success" id="btnDownloadZip" disabled>打包下载 ZIP</button>
+            <button type="button" class="btn btn-secondary" id="btnClearAll" disabled>清空列表</button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 右侧任务队列 -->
+      <main class="panel main-panel">
+        <div class="toolbar">
+          <div class="tabs" id="filterTabs">
+            <button type="button" class="tab-btn active" data-filter="all">全部 (0)</button>
+            <button type="button" class="tab-btn" data-filter="image">图片 (0)</button>
+            <button type="button" class="tab-btn" data-filter="video">视频 (0)</button>
+            <button type="button" class="tab-btn" data-filter="done">已完成 (0)</button>
+          </div>
+          <div style="font-size: 12px; color: var(--apple-text-secondary);" id="queueSummary">
+            请添加需要压缩的图片或视频
+          </div>
+        </div>
+
+        <div class="batch-progress-wrap" id="batchProgressWrap">
+          <span id="batchProgressText" style="font-weight: 600; white-space: nowrap;">正在压缩 0 / 0</span>
+          <div class="progress-track">
+            <div class="progress-fill" id="batchProgressFill"></div>
+          </div>
+          <span id="batchProgressPct" style="min-width: 38px; text-align: right;">0%</span>
+        </div>
+
+        <div class="file-list" id="fileList">
+          <div class="empty-state" id="emptyState">
+            <div class="empty-state-icon">🖼️ 🎬</div>
+            <div class="empty-state-title">还没有添加任何文件</div>
+            <div class="empty-state-desc">
+              将图片或视频直接拖入左侧区域，或点击「选择文件 / 选择文件夹」批量导入。所有压缩均在您的设备本地完成，安全高速。
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- 预览对比弹窗 -->
+  <div class="modal-backdrop" id="previewModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title" id="modalTitle">效果对比预览</div>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnCloseModal">关闭</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      // =========================================================
+      // 状态与 DOM 引用
+      // =========================================================
+      const state = {
+        items: [], // { id, file, kind: 'image'|'video', name, origSize, origUrl, width, height, duration, status, progress, outBlob, outUrl, outName, outWidth, outHeight, errorMsg }
+        filter: 'all',
+        isRunning: false,
+        abortRequested: false,
+        videoMime: null,
+        videoExt: 'webm'
+      };
+
+      const $ = (id) => document.getElementById(id);
+
+      const els = {
+        dropzone: $('dropzone'),
+        fileInput: $('fileInput'),
+        folderInput: $('folderInput'),
+        btnSelectFiles: $('btnSelectFiles'),
+        btnSelectFolder: $('btnSelectFolder'),
+
+        imgSettingCard: $('imgSettingCard'),
+        imgSettingHeader: $('imgSettingHeader'),
+        imgSettingSummary: $('imgSettingSummary'),
+        imgFormat: $('imgFormat'),
+        imgModeSeg: $('imgModeSeg'),
+        imgMode: $('imgMode'),
+        imgQualityRow: $('imgQualityRow'),
+        imgQuality: $('imgQuality'),
+        imgQualityVal: $('imgQualityVal'),
+        imgTargetSizeRow: $('imgTargetSizeRow'),
+        imgTargetPct: $('imgTargetPct'),
+        imgTargetPctVal: $('imgTargetPctVal'),
+        imgMaxWidth: $('imgMaxWidth'),
+        imgCustomWidthRow: $('imgCustomWidthRow'),
+        imgCustomWidth: $('imgCustomWidth'),
+        keepSmaller: $('keepSmaller'),
+
+        videoSettingCard: $('videoSettingCard'),
+        videoSettingHeader: $('videoSettingHeader'),
+        videoSettingSummary: $('videoSettingSummary'),
+        videoCodecTag: $('videoCodecTag'),
+        videoModeSeg: $('videoModeSeg'),
+        videoMode: $('videoMode'),
+        videoBitrateRow: $('videoBitrateRow'),
+        videoBitrateRange: $('videoBitrateRange'),
+        videoBitrateVal: $('videoBitrateVal'),
+        videoTargetSizeRow: $('videoTargetSizeRow'),
+        videoTargetPct: $('videoTargetPct'),
+        videoTargetPctVal: $('videoTargetPctVal'),
+        videoMaxHeight: $('videoMaxHeight'),
+        videoFps: $('videoFps'),
+        videoMute: $('videoMute'),
+
+        btnStartAll: $('btnStartAll'),
+        btnStopAll: $('btnStopAll'),
+        btnDownloadZip: $('btnDownloadZip'),
+        btnClearAll: $('btnClearAll'),
+
+        statTotal: $('statTotal'),
+        statDone: $('statDone'),
+        statVolume: $('statVolume'),
+        statSaved: $('statSaved'),
+        filterTabs: $('filterTabs'),
+        queueSummary: $('queueSummary'),
+        batchProgressWrap: $('batchProgressWrap'),
+        batchProgressText: $('batchProgressText'),
+        batchProgressFill: $('batchProgressFill'),
+        batchProgressPct: $('batchProgressPct'),
+        fileList: $('fileList'),
+        emptyState: $('emptyState'),
+
+        previewModal: $('previewModal'),
+        modalTitle: $('modalTitle'),
+        modalBody: $('modalBody'),
+        btnCloseModal: $('btnCloseModal')
+      };
+
+      // =========================================================
+      // 初始化：检测视频编码支持
+      // =========================================================
+      function detectVideoSupport() {
+        if (typeof MediaRecorder === 'undefined') {
+          els.videoCodecTag.textContent = '不支持';
+          els.videoCodecTag.style.background = 'var(--apple-red-light)';
+          els.videoCodecTag.style.color = 'var(--apple-red)';
+          return;
+        }
+        const candidates = [
+          { mime: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', ext: 'mp4', label: 'MP4 (H.264)' },
+          { mime: 'video/mp4', ext: 'mp4', label: 'MP4' },
+          { mime: 'video/webm;codecs=vp9,opus', ext: 'webm', label: 'WebM (VP9)' },
+          { mime: 'video/webm;codecs=vp8,opus', ext: 'webm', label: 'WebM (VP8)' },
+          { mime: 'video/webm', ext: 'webm', label: 'WebM' }
+        ];
+        for (const c of candidates) {
+          if (MediaRecorder.isTypeSupported(c.mime)) {
+            state.videoMime = c.mime;
+            state.videoExt = c.ext;
+            els.videoCodecTag.textContent = c.label;
+            return;
+          }
+        }
+        state.videoMime = '';
+        state.videoExt = 'webm';
+        els.videoCodecTag.textContent = '默认 WebM';
+      }
+      detectVideoSupport();
+
+      // =========================================================
+      // 工具函数
+      // =========================================================
+      function formatBytes(bytes) {
+        if (!bytes || bytes <= 0) return '0 B';
+        const k = 1024;
+        const sizes = ['B', 'KB', 'MB', 'GB'];
+        const i = Math.floor(Math.log(bytes) / Math.log(k));
+        return (bytes / Math.pow(k, i)).toFixed(i === 0 ? 0 : 2) + ' ' + sizes[i];
+      }
+
+      function formatDuration(sec) {
+        if (!sec || !isFinite(sec)) return '0:00';
+        const m = Math.floor(sec / 60);
+        const s = Math.floor(sec % 60);
+        return `${m}:${s.toString().padStart(2, '0')}`;
+      }
+
+      function uid() {
+        return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+      }
+
+      function escapeHtml(str) {
+        return str.replace(/[&<>"']/g, (m) => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[m]));
+      }
+
+      function getFileKind(file) {
+        if (file.type.startsWith('image/')) return 'image';
+        if (file.type.startsWith('video/')) return 'video';
+        const ext = file.name.split('.').pop().toLowerCase();
+        if (['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif', 'avif'].includes(ext)) return 'image';
+        if (['mp4', 'webm', 'mov', 'm4v', 'avi', 'mkv', 'ogg'].includes(ext)) return 'video';
+        return null;
+      }
+
+      function replaceExt(filename, newExt) {
+        const idx = filename.lastIndexOf('.');
+        const base = idx > 0 ? filename.slice(0, idx) : filename;
+        return `${base}.${newExt}`;
+      }
+
+      function extFromMime(mime, fallbackName) {
+        if (mime === 'image/webp') return 'webp';
+        if (mime === 'image/jpeg') return 'jpg';
+        if (mime === 'image/png') return 'png';
+        const idx = fallbackName.lastIndexOf('.');
+        return idx > 0 ? fallbackName.slice(idx + 1).toLowerCase() : 'png';
+      }
+
+      // =========================================================
+      // 控件联动
+      // =========================================================
+      els.imgSettingHeader.addEventListener('click', () => {
+        els.imgSettingCard.classList.toggle('collapsed');
+      });
+
+      function updateImgSummary() {
+        const fmtMap = {
+          'keep': '原格式',
+          'image/webp': 'WebP',
+          'image/jpeg': 'JPEG',
+          'image/png': 'PNG'
+        };
+        const fmtLabel = fmtMap[els.imgFormat.value] || 'WebP';
+        const modeLabel = els.imgMode.value === 'targetSize'
+          ? `目标${els.imgTargetPct.value}%`
+          : `画质${els.imgQuality.value}%`;
+        els.imgSettingSummary.textContent = `${fmtLabel} · ${modeLabel}`;
+      }
+      updateImgSummary();
+
+      els.imgQuality.addEventListener('input', () => {
+        els.imgQualityVal.textContent = els.imgQuality.value + '%';
+        updateImgSummary();
+        scheduleEstimation('image');
+      });
+
+      els.imgTargetPct.addEventListener('input', () => {
+        els.imgTargetPctVal.textContent = els.imgTargetPct.value + '%';
+        updateImgSummary();
+        scheduleEstimation('image');
+      });
+
+      els.imgModeSeg.addEventListener('click', (e) => {
+        const btn = e.target.closest('.seg-btn');
+        if (!btn) return;
+        const val = btn.dataset.val;
+        els.imgMode.value = val;
+        els.imgModeSeg.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        const isTarget = val === 'targetSize';
+        els.imgQualityRow.classList.toggle('hidden', isTarget);
+        els.imgTargetSizeRow.classList.toggle('hidden', !isTarget);
+        updateImgSummary();
+        scheduleEstimation('image');
+      });
+
+      els.imgMaxWidth.addEventListener('change', () => {
+        els.imgCustomWidthRow.classList.toggle('hidden', els.imgMaxWidth.value !== 'custom');
+      });
+
+      els.videoSettingHeader.addEventListener('click', () => {
+        els.videoSettingCard.classList.toggle('collapsed');
+      });
+
+      function formatKbps(kbps) {
+        return kbps >= 1000 ? `${(kbps / 1000).toFixed(1).replace(/\.0$/, '')} Mbps` : `${kbps} kbps`;
+      }
+
+      function updateVideoSummary() {
+        const h = Number(els.videoMaxHeight.value);
+        const resLabel = h === 0 ? '原分辨率' : `${h}p`;
+        const modeLabel = els.videoMode.value === 'targetSize'
+          ? `目标${els.videoTargetPct.value}%`
+          : formatKbps(Number(els.videoBitrateRange.value) || 1200).replace(' ', '');
+        const muteLabel = els.videoMute.checked ? ' · 静音' : '';
+        els.videoSettingSummary.textContent = `${resLabel} · ${modeLabel}${muteLabel}`;
+      }
+
+      els.videoModeSeg.addEventListener('click', (e) => {
+        const btn = e.target.closest('.seg-btn');
+        if (!btn) return;
+        const val = btn.dataset.val;
+        els.videoMode.value = val;
+        els.videoModeSeg.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        const isTarget = val === 'targetSize';
+        els.videoBitrateRow.classList.toggle('hidden', isTarget);
+        els.videoTargetSizeRow.classList.toggle('hidden', !isTarget);
+        updateVideoSummary();
+        scheduleEstimation('video');
+      });
+
+      els.videoBitrateRange.addEventListener('input', () => {
+        els.videoBitrateVal.textContent = formatKbps(Number(els.videoBitrateRange.value));
+        updateVideoSummary();
+        scheduleEstimation('video');
+      });
+
+      els.videoTargetPct.addEventListener('input', () => {
+        els.videoTargetPctVal.textContent = els.videoTargetPct.value + '%';
+        updateVideoSummary();
+        scheduleEstimation('video');
+      });
+
+      [els.videoMaxHeight, els.videoMute].forEach((el) => {
+        el.addEventListener('change', updateVideoSummary);
+      });
+      updateVideoSummary();
+
+      // 参数变化时实时更新压缩前预估大小
+      [els.imgFormat, els.imgMaxWidth, els.keepSmaller].forEach((el) => {
+        el.addEventListener('change', () => {
+          updateImgSummary();
+          scheduleEstimation('image');
+        });
+      });
+      els.imgCustomWidth.addEventListener('input', () => {
+        updateImgSummary();
+        scheduleEstimation('image');
+      });
+      [els.videoMaxHeight, els.videoFps, els.videoMute, els.keepSmaller].forEach((el) => {
+        el.addEventListener('change', () => scheduleEstimation('video'));
+      });
+
+      // =========================================================
+      // 文件导入与拖拽
+      // =========================================================
+      els.btnSelectFiles.addEventListener('click', (e) => {
+        e.stopPropagation();
+        els.fileInput.click();
+      });
+
+      els.btnSelectFolder.addEventListener('click', (e) => {
+        e.stopPropagation();
+        els.folderInput.click();
+      });
+
+      els.dropzone.addEventListener('click', () => els.fileInput.click());
+
+      els.fileInput.addEventListener('change', (e) => {
+        addFiles(e.target.files);
+        e.target.value = '';
+      });
+
+      els.folderInput.addEventListener('change', (e) => {
+        addFiles(e.target.files);
+        e.target.value = '';
+      });
+
+      ['dragenter', 'dragover'].forEach((evt) => {
+        els.dropzone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          els.dropzone.classList.add('dragover');
+        });
+      });
+
+      ['dragleave', 'drop'].forEach((evt) => {
+        els.dropzone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          els.dropzone.classList.remove('dragover');
+        });
+      });
+
+      els.dropzone.addEventListener('drop', (e) => {
+        const dt = e.dataTransfer;
+        if (dt && dt.files && dt.files.length > 0) {
+          addFiles(dt.files);
+        }
+      });
+
+      function addFiles(fileList) {
+        const incoming = Array.from(fileList || []);
+        let addedCount = 0;
+
+        for (const file of incoming) {
+          const kind = getFileKind(file);
+          if (!kind) continue;
+
+          const item = {
+            id: uid(),
+            file,
+            kind,
+            name: file.name,
+            origSize: file.size,
+            origUrl: URL.createObjectURL(file),
+            width: 0,
+            height: 0,
+            duration: 0,
+            status: 'pending', // pending | processing | done | kept | error
+            progress: 0,
+            estSize: null,
+            thumbUrl: null,
+            outBlob: null,
+            outUrl: null,
+            outName: file.name,
+            outWidth: 0,
+            outHeight: 0,
+            errorMsg: ''
+          };
+          state.items.push(item);
+          addedCount++;
+          probeMediaMeta(item);
+        }
+
+        if (addedCount > 0) {
+          renderAll();
+          scheduleEstimation('all');
+        }
+      }
+
+      function probeMediaMeta(item) {
+        if (item.kind === 'image') {
+          const img = new Image();
+          img.onload = () => {
+            item.width = img.naturalWidth;
+            item.height = img.naturalHeight;
+            updateItemDom(item);
+          };
+          img.src = item.origUrl;
+        } else {
+          const vid = document.createElement('video');
+          vid.preload = 'metadata';
+          vid.muted = true;
+          vid.playsInline = true;
+          let released = false;
+          const releaseProbeVid = () => {
+            if (released) return;
+            released = true;
+            vid.onloadedmetadata = null;
+            vid.onseeked = null;
+            vid.onloadeddata = null;
+            vid.onerror = null;
+            vid.removeAttribute('src');
+            vid.load();
+          };
+          const captureThumb = () => {
+            try {
+              const c = document.createElement('canvas');
+              c.width = 136;
+              c.height = 104;
+              const ctx = c.getContext('2d');
+              ctx.drawImage(vid, 0, 0, 136, 104);
+              item.thumbUrl = c.toDataURL('image/jpeg', 0.65);
+              if (item.status !== 'processing') updateItemDom(item);
+            } catch {
+              // 忽略解码失败
+            } finally {
+              releaseProbeVid();
+            }
+          };
+          vid.onloadedmetadata = () => {
+            item.width = vid.videoWidth;
+            item.height = vid.videoHeight;
+            item.duration = vid.duration;
+            estimateVideoSize(item);
+            if (item.status !== 'processing') updateItemDom(item);
+            updateStats();
+            const seekTo = Math.min(0.2, (vid.duration || 0) * 0.1);
+            if (seekTo > 0.02) {
+              vid.onseeked = captureThumb;
+              vid.currentTime = seekTo;
+            } else {
+              vid.onloadeddata = captureThumb;
+            }
+            setTimeout(releaseProbeVid, 3500);
+          };
+          vid.onerror = releaseProbeVid;
+          vid.src = item.origUrl;
+        }
+      }
+
+      // =========================================================
+      // 压缩前大小预估（节流 + Canvas 缓存，拖动滑块实时刷新）
+      // =========================================================
+      let isEstimatingImages = false;
+      let needsReEstimateImages = false;
+
+      function getVideoBitrateBps(duration, origSize) {
+        if (els.videoMode.value === 'targetSize') {
+          const pct = Math.max(10, Math.min(95, Number(els.videoTargetPct.value) || 40));
+          const targetBytes = Math.max(80 * 1024, Math.round(origSize * (pct / 100)));
+          const audioBps = els.videoMute.checked ? 0 : 96000;
+          const totalBps = duration > 0 ? (targetBytes * 8) / duration / 1.03 : 1200000;
+          return Math.max(150000, Math.min(8000000, Math.round(totalBps - audioBps)));
+        }
+        return (Number(els.videoBitrateRange.value) || 1200) * 1000;
+      }
+
+      function estimateVideoSize(item) {
+        if (item.kind !== 'video' || !item.duration || !isFinite(item.duration)) return;
+        const targetVideoBps = getVideoBitrateBps(item.duration, item.origSize);
+        const audioBps = els.videoMute.checked ? 0 : 96000;
+        let est = Math.round(((targetVideoBps + audioBps) * item.duration) / 8 * 1.03);
+        if (els.keepSmaller.checked && est >= item.origSize) {
+          est = item.origSize;
+        }
+        item.estSize = est;
+      }
+
+      async function runImageEstimationPass() {
+        isEstimatingImages = true;
+        try {
+          do {
+            needsReEstimateImages = false;
+            const pendingImgs = state.items.filter((i) => i.kind === 'image' && i.status === 'pending');
+            if (pendingImgs.length === 0) break;
+
+            let idx = 0;
+            const worker = async () => {
+              while (idx < pendingImgs.length) {
+                const it = pendingImgs[idx++];
+                if (it.status !== 'pending') continue;
+                try {
+                  const res = await encodeImageWithSettings(it, true);
+                  let est = res.estimatedBytes;
+                  if (els.keepSmaller.checked && est >= it.origSize) {
+                    est = it.origSize;
+                  }
+                  it.estSize = est;
+                  updateItemSizeDom(it);
+                } catch {
+                  // 忽略预估阶段的解码错误
+                }
+              }
+            };
+            await Promise.all([worker(), worker()]);
+            updateStats();
+          } while (needsReEstimateImages);
+        } finally {
+          isEstimatingImages = false;
+        }
+      }
+
+      function scheduleEstimation(scope = 'all') {
+        if (scope === 'all' || scope === 'video') {
+          for (const it of state.items) {
+            if (it.kind === 'video' && it.status === 'pending') {
+              estimateVideoSize(it);
+              updateItemSizeDom(it);
+            }
+          }
+          updateStats();
+        }
+
+        if (scope === 'all' || scope === 'image') {
+          if (isEstimatingImages) {
+            needsReEstimateImages = true;
+            return;
+          }
+          runImageEstimationPass();
+        }
+      }
+
+      // =========================================================
+      // 压缩核心：图片压缩
+      // =========================================================
+      function canvasToBlob(canvas, mime, quality) {
+        return new Promise((resolve, reject) => {
+          canvas.toBlob((blob) => {
+            if (blob) resolve(blob);
+            else reject(new Error('图片编码失败'));
+          }, mime, quality);
+        });
+      }
+
+      async function decodeImageSource(item) {
+        if (typeof createImageBitmap === 'function') {
+          try {
+            const bitmap = await createImageBitmap(item.file);
+            return {
+              source: bitmap,
+              width: bitmap.width,
+              height: bitmap.height,
+              release: () => bitmap.close()
+            };
+          } catch {
+            // 降级到 Image 解码
+          }
+        }
+        const img = new Image();
+        img.src = item.origUrl;
+        await new Promise((res, rej) => {
+          img.onload = res;
+          img.onerror = () => rej(new Error('无法读取图片'));
+        });
+        return {
+          source: img,
+          width: img.naturalWidth,
+          height: img.naturalHeight,
+          release: () => {}
+        };
+      }
+
+      async function encodeImageWithSettings(item, isEstimate = false) {
+        let maxW = Number(els.imgMaxWidth.value);
+        if (els.imgMaxWidth.value === 'custom') {
+          maxW = Math.max(50, Number(els.imgCustomWidth.value) || 1000);
+        }
+
+        // 确定输出格式
+        let outMime = els.imgFormat.value;
+        if (outMime === 'keep') {
+          if (['image/jpeg', 'image/png', 'image/webp'].includes(item.file.type)) {
+            outMime = item.file.type;
+          } else {
+            outMime = 'image/jpeg';
+          }
+        }
+
+        const cacheKey = `${isEstimate ? 'est' : 'full'}|${maxW}|${outMime}`;
+        let canvas, origW, origH, targetW, targetH, drawW, drawH;
+
+        if (item._estCache && item._estCache.key === cacheKey) {
+          ({ canvas, origW, origH, targetW, targetH, drawW, drawH } = item._estCache);
+        } else {
+          const decoded = await decodeImageSource(item);
+          try {
+            origW = decoded.width;
+            origH = decoded.height;
+            item.width = origW;
+            item.height = origH;
+
+            targetW = origW;
+            targetH = origH;
+            if (maxW > 0 && origW > maxW) {
+              targetW = maxW;
+              targetH = Math.round(origH * (maxW / origW));
+            }
+
+            // 预估模式对超大图(>1024px)降采样编码，速度提升约10倍
+            drawW = targetW;
+            drawH = targetH;
+            if (isEstimate && targetW > 1024) {
+              drawW = 1024;
+              drawH = Math.max(1, Math.round(targetH * (1024 / targetW)));
+            }
+
+            canvas = document.createElement('canvas');
+            canvas.width = drawW;
+            canvas.height = drawH;
+            const ctx = canvas.getContext('2d');
+
+            // 若输出 JPEG，填充白色背景避免透明区域变黑
+            if (outMime === 'image/jpeg') {
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(0, 0, drawW, drawH);
+            }
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(decoded.source, 0, 0, drawW, drawH);
+          } finally {
+            decoded.release();
+          }
+
+          if (isEstimate) {
+            item._estCache = { key: cacheKey, canvas, origW, origH, targetW, targetH, drawW, drawH };
+          }
+        }
+
+        const areaScale = (targetW * targetH) / Math.max(1, drawW * drawH);
+        const scaleBytes = (bytes) => (areaScale > 1.01 ? Math.round(bytes * areaScale * 0.94) : bytes);
+
+        let outBlob;
+        if (els.imgMode.value === 'targetSize' && outMime !== 'image/png') {
+          const pct = Math.max(5, Math.min(95, Number(els.imgTargetPct.value) || 40));
+          const targetBytes = Math.max(4 * 1024, Math.round(item.origSize * (pct / 100)));
+          const effectiveTarget = areaScale > 1.01 ? Math.round(targetBytes / (areaScale * 0.94)) : targetBytes;
+          let low = 0.05;
+          let high = 0.96;
+          let bestBlob = await canvasToBlob(canvas, outMime, low);
+          const steps = isEstimate ? 4 : 7;
+
+          for (let i = 0; i < steps; i++) {
+            const mid = (low + high) / 2;
+            const candidate = await canvasToBlob(canvas, outMime, mid);
+            if (candidate.size <= effectiveTarget) {
+              bestBlob = candidate;
+              low = mid;
+            } else {
+              high = mid;
+            }
+          }
+          outBlob = bestBlob;
+        } else {
+          const quality = Number(els.imgQuality.value) / 100;
+          outBlob = await canvasToBlob(canvas, outMime, quality);
+        }
+
+        return {
+          outBlob,
+          estimatedBytes: scaleBytes(outBlob.size),
+          outMime,
+          origW,
+          origH,
+          targetW,
+          targetH
+        };
+      }
+
+      async function compressImage(item) {
+        const { outBlob, outMime, origW, origH, targetW, targetH } = await encodeImageWithSettings(item, false);
+        item._estCache = null;
+
+        // 检查是否保留原文件
+        if (els.keepSmaller.checked && outBlob.size >= item.origSize) {
+          item.status = 'kept';
+          item.outBlob = item.file;
+          item.outUrl = item.origUrl;
+          item.outName = item.name;
+          item.outWidth = origW;
+          item.outHeight = origH;
+          item.progress = 100;
+          return;
+        }
+
+        const ext = extFromMime(outMime, item.name);
+        item.status = 'done';
+        item.outBlob = outBlob;
+        item.outUrl = URL.createObjectURL(outBlob);
+        item.outName = replaceExt(item.name, ext);
+        item.outWidth = targetW;
+        item.outHeight = targetH;
+        item.progress = 100;
+      }
+
+      // =========================================================
+      // 压缩核心：视频压缩 (Canvas + AudioContext + MediaRecorder)
+      // =========================================================
+      async function compressVideo(item) {
+        if (typeof MediaRecorder === 'undefined') {
+          throw new Error('当前浏览器不支持 MediaRecorder 视频压缩');
+        }
+
+        const video = document.createElement('video');
+        video.src = item.origUrl;
+        video.playsInline = true;
+        video.crossOrigin = 'anonymous';
+        video.preload = 'auto';
+
+        await new Promise((res, rej) => {
+          video.onloadedmetadata = res;
+          video.onerror = () => rej(new Error('视频解码失败，可能是浏览器不支持该编码格式'));
+        });
+
+        const origW = video.videoWidth || 1280;
+        const origH = video.videoHeight || 720;
+        const duration = video.duration || 0;
+        item.width = origW;
+        item.height = origH;
+        item.duration = duration;
+
+        const maxH = Number(els.videoMaxHeight.value);
+        let targetW = origW;
+        let targetH = origH;
+        if (maxH > 0 && origH > maxH) {
+          targetH = maxH;
+          targetW = Math.round(origW * (maxH / origH));
+        }
+        // 视频编码器通常要求宽高为偶数
+        targetW = targetW % 2 === 0 ? targetW : targetW - 1;
+        targetH = targetH % 2 === 0 ? targetH : targetH - 1;
+        targetW = Math.max(2, targetW);
+        targetH = Math.max(2, targetH);
+
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+
+        const fps = Number(els.videoFps.value) || 30;
+        const videoStream = canvas.captureStream(fps);
+        const combinedTracks = [...videoStream.getVideoTracks()];
+
+        let audioCtx = null;
+        const muteAudio = els.videoMute.checked;
+
+        if (!muteAudio) {
+          video.muted = false;
+          video.volume = 1;
+          try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            audioCtx = new AudioCtx();
+            const source = audioCtx.createMediaElementSource(video);
+            const dest = audioCtx.createMediaStreamDestination();
+            source.connect(dest);
+            // 不连接到 audioCtx.destination，避免压缩时外放声音
+            dest.stream.getAudioTracks().forEach((t) => combinedTracks.push(t));
+          } catch (err) {
+            // 若音频路由失败则降级静音处理
+            video.muted = true;
+          }
+        } else {
+          video.muted = true;
+        }
+
+        const combinedStream = new MediaStream(combinedTracks);
+        const bitrate = getVideoBitrateBps(duration, item.origSize);
+        const recorderOpts = { videoBitsPerSecond: bitrate };
+        if (state.videoMime) recorderOpts.mimeType = state.videoMime;
+
+        const recorder = new MediaRecorder(combinedStream, recorderOpts);
+        const chunks = [];
+        recorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) chunks.push(e.data);
+        };
+
+        const stoppedPromise = new Promise((resolve, reject) => {
+          recorder.onstop = resolve;
+          recorder.onerror = (e) => reject(e.error || new Error('视频录制失败'));
+        });
+
+        let drawTimer = null;
+        let stopped = false;
+
+        const cleanup = () => {
+          stopped = true;
+          if (drawTimer) clearInterval(drawTimer);
+          combinedTracks.forEach((t) => t.stop());
+          if (audioCtx && audioCtx.state !== 'closed') {
+            audioCtx.close().catch(() => {});
+          }
+          video.pause();
+          video.removeAttribute('src');
+          video.load();
+        };
+
+        const drawFrame = () => {
+          if (stopped) return;
+          if (state.abortRequested) {
+            if (recorder.state === 'recording') recorder.stop();
+            cleanup();
+            return;
+          }
+          if (video.readyState >= 2) {
+            ctx.drawImage(video, 0, 0, targetW, targetH);
+          }
+          if (duration > 0) {
+            const pct = Math.min(99, Math.round((video.currentTime / duration) * 100));
+            if (pct !== item.progress) {
+              item.progress = pct;
+              updateItemProgressDom(item);
+            }
+          }
+        };
+
+        video.onended = () => {
+          ctx.drawImage(video, 0, 0, targetW, targetH);
+          if (recorder.state === 'recording') {
+            recorder.stop();
+          }
+        };
+
+        recorder.start(250);
+        try {
+          if (audioCtx && audioCtx.state === 'suspended') {
+            await audioCtx.resume();
+          }
+          await video.play();
+        } catch (err) {
+          cleanup();
+          throw new Error('视频无法播放以进行重编码: ' + err.message);
+        }
+
+        drawFrame();
+        drawTimer = setInterval(drawFrame, Math.max(16, Math.round(1000 / fps)));
+        await stoppedPromise;
+        cleanup();
+
+        if (state.abortRequested) {
+          throw new Error('已取消');
+        }
+
+        const outMime = recorder.mimeType || state.videoMime || 'video/webm';
+        const outBlob = new Blob(chunks, { type: outMime });
+
+        if (els.keepSmaller.checked && outBlob.size >= item.origSize) {
+          item.status = 'kept';
+          item.outBlob = item.file;
+          item.outUrl = item.origUrl;
+          item.outName = item.name;
+          item.outWidth = origW;
+          item.outHeight = origH;
+          item.progress = 100;
+          return;
+        }
+
+        const ext = outMime.includes('mp4') ? 'mp4' : state.videoExt;
+        item.status = 'done';
+        item.outBlob = outBlob;
+        item.outUrl = URL.createObjectURL(outBlob);
+        item.outName = replaceExt(item.name, ext);
+        item.outWidth = targetW;
+        item.outHeight = targetH;
+        item.progress = 100;
+      }
+
+      // =========================================================
+      // 批量调度队列
+      // =========================================================
+      async function startBatch() {
+        const targets = state.items.filter((it) => it.status === 'pending' || it.status === 'error');
+        if (targets.length === 0) return;
+
+        state.isRunning = true;
+        state.abortRequested = false;
+        updateControls();
+
+        const total = targets.length;
+        let finished = 0;
+
+        const updateBatchBar = () => {
+          const pct = total ? Math.round((finished / total) * 100) : 0;
+          els.batchProgressWrap.classList.add('visible');
+          els.batchProgressText.textContent = `正在压缩 ${finished} / ${total}`;
+          els.batchProgressFill.style.width = `${pct}%`;
+          els.batchProgressPct.textContent = `${pct}%`;
+        };
+        updateBatchBar();
+
+        const imageTargets = targets.filter((t) => t.kind === 'image');
+        const videoTargets = targets.filter((t) => t.kind === 'video');
+
+        // 图片并发池 (3并发)
+        const runImagePool = async () => {
+          let idx = 0;
+          const worker = async () => {
+            while (idx < imageTargets.length && !state.abortRequested) {
+              const item = imageTargets[idx++];
+              item.status = 'processing';
+              item.progress = 30;
+              updateItemDom(item);
+              try {
+                await compressImage(item);
+              } catch (err) {
+                item.status = 'error';
+                item.errorMsg = err.message || '压缩失败';
+              }
+              finished++;
+              updateItemDom(item);
+              updateStats();
+              updateBatchBar();
+            }
+          };
+          const imgConcurrency = Math.min(6, Math.max(3, navigator.hardwareConcurrency || 4));
+          const workers = Array.from({ length: Math.min(imgConcurrency, imageTargets.length) }, worker);
+          await Promise.all(workers);
+        };
+
+        // 视频串行执行（避免多视频同时 Canvas+MediaRecorder 导致卡顿或掉帧）
+        const runVideoQueue = async () => {
+          for (const item of videoTargets) {
+            if (state.abortRequested) break;
+            item.status = 'processing';
+            item.progress = 0;
+            updateItemDom(item);
+            try {
+              await compressVideo(item);
+            } catch (err) {
+              item.status = state.abortRequested ? 'pending' : 'error';
+              item.errorMsg = err.message || '压缩失败';
+              item.progress = 0;
+            }
+            finished++;
+            updateItemDom(item);
+            updateStats();
+            updateBatchBar();
+          }
+        };
+
+        await runImagePool();
+        await runVideoQueue();
+
+        state.isRunning = false;
+        state.abortRequested = false;
+        setTimeout(() => {
+          if (!state.isRunning) {
+            els.batchProgressWrap.classList.remove('visible');
+          }
+        }, 1200);
+        renderAll();
+      }
+
+      els.btnStartAll.addEventListener('click', startBatch);
+
+      els.btnStopAll.addEventListener('click', () => {
+        state.abortRequested = true;
+        els.btnStopAll.disabled = true;
+        els.btnStopAll.textContent = '正在停止...';
+      });
+
+      els.btnClearAll.addEventListener('click', () => {
+        if (state.isRunning) return;
+        for (const it of state.items) {
+          it._estCache = null;
+          if (it.origUrl) URL.revokeObjectURL(it.origUrl);
+          if (it.outUrl && it.outUrl !== it.origUrl) URL.revokeObjectURL(it.outUrl);
+        }
+        state.items = [];
+        renderAll();
+      });
+
+      // =========================================================
+      // 纯 JS 无压缩 Store-Mode ZIP 打包下载 (支持 UTF-8 中文文件名)
+      // =========================================================
+      const crcTable = (() => {
+        const table = new Uint32Array(256);
+        for (let n = 0; n < 256; n++) {
+          let c = n;
+          for (let k = 0; k < 8; k++) {
+            c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+          }
+          table[n] = c >>> 0;
+        }
+        return table;
+      })();
+
+      function crc32(uint8) {
+        let crc = 0xffffffff;
+        for (let i = 0; i < uint8.length; i++) {
+          crc = crcTable[(crc ^ uint8[i]) & 0xff] ^ (crc >>> 8);
+        }
+        return (crc ^ 0xffffffff) >>> 0;
+      }
+
+      async function buildZipBlob(files) {
+        const encoder = new TextEncoder();
+        const localParts = [];
+        const centralParts = [];
+        let offset = 0;
+
+        // 处理重名文件
+        const usedNames = new Map();
+
+        for (const f of files) {
+          let name = f.name;
+          if (usedNames.has(name)) {
+            const count = usedNames.get(name) + 1;
+            usedNames.set(name, count);
+            const dot = name.lastIndexOf('.');
+            name = dot > 0 ? `${name.slice(0, dot)}_${count}${name.slice(dot)}` : `${name}_${count}`;
+          } else {
+            usedNames.set(name, 1);
+          }
+
+          const nameBytes = encoder.encode(name);
+          const dataBytes = new Uint8Array(await f.blob.arrayBuffer());
+          const crc = crc32(dataBytes);
+          const size = dataBytes.length;
+
+          // Local file header (30 bytes + name)
+          const lh = new ArrayBuffer(30 + nameBytes.length);
+          const lv = new DataView(lh);
+          lv.setUint32(0, 0x04034b50, true);
+          lv.setUint16(4, 20, true);
+          lv.setUint16(6, 0x0800, true); // UTF-8 flag
+          lv.setUint16(8, 0, true); // Store (no compression)
+          lv.setUint16(10, 0, true);
+          lv.setUint16(12, 0, true);
+          lv.setUint32(14, crc, true);
+          lv.setUint32(18, size, true);
+          lv.setUint32(22, size, true);
+          lv.setUint16(26, nameBytes.length, true);
+          lv.setUint16(28, 0, true);
+          new Uint8Array(lh, 30).set(nameBytes);
+
+          localParts.push(new Uint8Array(lh), dataBytes);
+
+          // Central directory header (46 bytes + name)
+          const ch = new ArrayBuffer(46 + nameBytes.length);
+          const cv = new DataView(ch);
+          cv.setUint32(0, 0x02014b50, true);
+          cv.setUint16(4, 20, true);
+          cv.setUint16(6, 20, true);
+          cv.setUint16(8, 0x0800, true);
+          cv.setUint16(10, 0, true);
+          cv.setUint16(12, 0, true);
+          cv.setUint16(14, 0, true);
+          cv.setUint32(16, crc, true);
+          cv.setUint32(20, size, true);
+          cv.setUint32(24, size, true);
+          cv.setUint16(28, nameBytes.length, true);
+          cv.setUint16(30, 0, true);
+          cv.setUint16(32, 0, true);
+          cv.setUint16(34, 0, true);
+          cv.setUint16(36, 0, true);
+          cv.setUint32(38, 0, true);
+          cv.setUint32(42, offset, true);
+          new Uint8Array(ch, 46).set(nameBytes);
+
+          centralParts.push(new Uint8Array(ch));
+          offset += 30 + nameBytes.length + size;
+        }
+
+        const centralSize = centralParts.reduce((s, p) => s + p.length, 0);
+        const eocd = new ArrayBuffer(22);
+        const ev = new DataView(eocd);
+        ev.setUint32(0, 0x06054b50, true);
+        ev.setUint16(4, 0, true);
+        ev.setUint16(6, 0, true);
+        ev.setUint16(8, files.length, true);
+        ev.setUint16(10, files.length, true);
+        ev.setUint32(12, centralSize, true);
+        ev.setUint32(16, offset, true);
+        ev.setUint16(20, 0, true);
+
+        return new Blob([...localParts, ...centralParts, new Uint8Array(eocd)], { type: 'application/zip' });
+      }
+
+      els.btnDownloadZip.addEventListener('click', async () => {
+        const doneItems = state.items.filter((it) => (it.status === 'done' || it.status === 'kept') && it.outBlob);
+        if (doneItems.length === 0) return;
+
+        els.btnDownloadZip.disabled = true;
+        els.btnDownloadZip.textContent = '打包中...';
+        try {
+          const zipBlob = await buildZipBlob(doneItems.map((it) => ({
+            name: it.outName,
+            blob: it.outBlob
+          })));
+          const url = URL.createObjectURL(zipBlob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `压缩文件_${new Date().toISOString().slice(0, 10)}.zip`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 5000);
+        } finally {
+          els.btnDownloadZip.textContent = '打包下载 ZIP';
+          updateControls();
+        }
+      });
+
+      // =========================================================
+      // 过滤与渲染
+      // =========================================================
+      els.filterTabs.addEventListener('click', (e) => {
+        const btn = e.target.closest('.tab-btn');
+        if (!btn) return;
+        state.filter = btn.dataset.filter;
+        renderAll();
+      });
+
+      function updateStats() {
+        const total = state.items.length;
+        const imgs = state.items.filter((i) => i.kind === 'image').length;
+        const vids = state.items.filter((i) => i.kind === 'video').length;
+        const doneItems = state.items.filter((i) => i.status === 'done' || i.status === 'kept');
+
+        let origSum = 0;
+        let outSum = 0;
+        for (const it of doneItems) {
+          origSum += it.origSize;
+          outSum += it.outBlob ? it.outBlob.size : it.origSize;
+        }
+        const savedBytes = Math.max(0, origSum - outSum);
+        const savedPct = origSum > 0 ? ((savedBytes / origSum) * 100).toFixed(1) : '0';
+
+        const totalOrigAll = state.items.reduce((s, i) => s + i.origSize, 0);
+        const allHaveEst = total > 0 && state.items.every((i) => i.status === 'done' || i.status === 'kept' || i.estSize != null);
+        const totalEstOrOut = state.items.reduce((s, i) => {
+          if ((i.status === 'done' || i.status === 'kept') && i.outBlob) return s + i.outBlob.size;
+          if (i.estSize != null) return s + i.estSize;
+          return s + i.origSize;
+        }, 0);
+
+        els.statTotal.textContent = total;
+        els.statDone.textContent = doneItems.length;
+        if (doneItems.length > 0) {
+          els.statVolume.textContent = `${formatBytes(origSum)} → ${formatBytes(outSum)}`;
+        } else if (total > 0 && allHaveEst) {
+          els.statVolume.textContent = `${formatBytes(totalOrigAll)} → ~${formatBytes(totalEstOrOut)}`;
+        } else {
+          els.statVolume.textContent = '0 B → 0 B';
+        }
+        els.statSaved.textContent = `${formatBytes(savedBytes)} (${savedPct}%)`;
+
+        const tabs = els.filterTabs.querySelectorAll('.tab-btn');
+        tabs[0].textContent = `全部 (${total})`;
+        tabs[1].textContent = `图片 (${imgs})`;
+        tabs[2].textContent = `视频 (${vids})`;
+        tabs[3].textContent = `已完成 (${doneItems.length})`;
+        tabs.forEach((t) => t.classList.toggle('active', t.dataset.filter === state.filter));
+
+        if (total === 0) {
+          els.queueSummary.textContent = '请添加需要压缩的图片或视频';
+        } else if (doneItems.length > 0) {
+          els.queueSummary.textContent = `共 ${total} 个文件 · 已完成 ${doneItems.length} 个（${formatBytes(origSum)} → ${formatBytes(outSum)}）`;
+        } else if (allHaveEst) {
+          const estSavedPct = totalOrigAll > 0 ? Math.max(0, ((totalOrigAll - totalEstOrOut) / totalOrigAll) * 100).toFixed(1) : '0';
+          els.queueSummary.textContent = `共 ${total} 个文件 · 原 ${formatBytes(totalOrigAll)} · 预估压缩后 ~${formatBytes(totalEstOrOut)} (-${estSavedPct}%)`;
+        } else {
+          els.queueSummary.textContent = `共 ${total} 个文件 · 原始总大小 ${formatBytes(totalOrigAll)} · 正在估算压缩大小...`;
+        }
+      }
+
+      function updateControls() {
+        const hasPending = state.items.some((i) => i.status === 'pending' || i.status === 'error');
+        const hasDone = state.items.some((i) => (i.status === 'done' || i.status === 'kept') && i.outBlob);
+
+        els.btnStartAll.classList.toggle('hidden', state.isRunning);
+        els.btnStopAll.classList.toggle('hidden', !state.isRunning);
+        els.btnStopAll.disabled = false;
+        els.btnStopAll.textContent = '停止压缩';
+
+        els.btnStartAll.disabled = !hasPending || state.isRunning;
+        els.btnDownloadZip.disabled = !hasDone || state.isRunning;
+        els.btnClearAll.disabled = state.items.length === 0 || state.isRunning;
+      }
+
+      function getStatusBadge(item) {
+        switch (item.status) {
+          case 'pending': return '<span class="status-badge status-pending">等待压缩</span>';
+          case 'processing': return `<span class="status-badge status-processing">压缩中 ${item.progress}%</span>`;
+          case 'done': return '<span class="status-badge status-done">已完成</span>';
+          case 'kept': return '<span class="status-badge status-kept">已最优(保留原图)</span>';
+          case 'error': return `<span class="status-badge status-error" title="${escapeHtml(item.errorMsg)}">失败</span>`;
+          default: return '';
+        }
+      }
+
+      function buildSizeColHtml(item) {
+        if (item.status === 'pending' && item.estSize != null) {
+          const estPct = item.origSize > 0 ? (((item.origSize - item.estSize) / item.origSize) * 100).toFixed(1) : '0.0';
+          const estSaved = item.estSize < item.origSize;
+          return `
+            <div class="size-orig">原 ${formatBytes(item.origSize)}</div>
+            <div class="size-after">
+              <span style="color:var(--apple-blue);">~${formatBytes(item.estSize)}</span>
+              <span class="size-pct-pill ${estSaved ? 'est' : 'negative'}">${estSaved ? '预估 -' + estPct + '%' : '可能保留原图'}</span>
+            </div>
+          `;
+        }
+        if (item.status === 'processing') {
+          return `
+            <div class="size-orig">原大小 ${formatBytes(item.origSize)}</div>
+            <div class="size-after" style="color:var(--apple-blue); font-weight:600;">处理中...</div>
+          `;
+        }
+        if ((item.status === 'done' || item.status === 'kept') && item.outBlob) {
+          const outSize = item.outBlob.size;
+          const pct = item.origSize > 0 ? (((item.origSize - outSize) / item.origSize) * 100).toFixed(1) : '0.0';
+          const isSaved = outSize < item.origSize;
+          return `
+            <div class="size-orig">原 ${formatBytes(item.origSize)}</div>
+            <div class="size-after">
+              <span>${formatBytes(outSize)}</span>
+              <span class="size-pct-pill ${isSaved ? '' : 'negative'}">${isSaved ? '-' + pct + '%' : '未减小'}</span>
+            </div>
+          `;
+        }
+        if (item.status === 'error') {
+          return `
+            <div class="size-orig">原大小 ${formatBytes(item.origSize)}</div>
+            <div class="size-after" style="color:var(--apple-red); font-weight:600;">压缩失败</div>
+          `;
+        }
+        return `
+          <div class="size-orig">原大小 ${formatBytes(item.origSize)}</div>
+          <div class="size-after" style="color:var(--apple-text-tertiary); font-weight:500;">估算中...</div>
+        `;
+      }
+
+      function buildItemHtml(item) {
+        const thumb = item.kind === 'image'
+          ? `<img src="${item.origUrl}" loading="lazy" decoding="async" alt="">`
+          : (item.thumbUrl
+            ? `<img src="${item.thumbUrl}" decoding="async" alt="">`
+            : `<span style="font-size:20px;opacity:0.55;">🎬</span>`);
+
+        const dimText = item.width > 0 ? `${item.width}×${item.height}` : '读取中...';
+        const durText = item.kind === 'video' && item.duration > 0 ? ` · ${formatDuration(item.duration)}` : '';
+
+        const outDimText = (item.status === 'done' && item.outWidth > 0 && (item.outWidth !== item.width || item.outHeight !== item.height))
+          ? `<span>→ ${item.outWidth}×${item.outHeight}</span>`
+          : '';
+
+        const errText = item.status === 'error'
+          ? `<span style="color:var(--apple-red);">· ${escapeHtml(item.errorMsg)}</span>`
+          : '';
+
+        const sizeColHtml = `<div class="file-size-col">${buildSizeColHtml(item)}</div>`;
+
+        const progressHtml = item.status === 'processing'
+          ? `<div class="item-progress-track"><div class="item-progress-fill" style="width:${item.progress}%"></div></div>`
+          : '';
+
+        const canPreview = item.status === 'done' || item.status === 'kept';
+
+        return `
+          <div class="thumb-box">
+            ${thumb}
+            <span class="type-badge">${item.kind === 'image' ? 'IMG' : 'VID'}</span>
+          </div>
+          <div class="file-info">
+            <div class="file-name-row">
+              <div class="file-name" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</div>
+              ${getStatusBadge(item)}
+            </div>
+            <div class="file-meta">
+              <span>${dimText}${durText}</span>
+              ${outDimText}
+              ${errText}
+            </div>
+            ${progressHtml}
+          </div>
+          ${sizeColHtml}
+          <div class="file-actions">
+            ${canPreview ? `<button type="button" class="btn btn-secondary btn-sm" data-act="preview" data-id="${item.id}">对比</button>` : ''}
+            ${canPreview ? `<button type="button" class="btn btn-primary btn-sm" data-act="download" data-id="${item.id}">下载</button>` : ''}
+            ${!state.isRunning && (item.status === 'done' || item.status === 'kept' || item.status === 'error')
+              ? `<button type="button" class="btn btn-secondary btn-sm" data-act="retry" data-id="${item.id}">重压</button>` : ''}
+            ${!state.isRunning ? `<button type="button" class="btn btn-danger btn-sm" data-act="remove" data-id="${item.id}">移除</button>` : ''}
+          </div>
+        `;
+      }
+
+      function updateItemDom(item) {
+        const el = els.fileList.querySelector(`[data-item-id="${item.id}"]`);
+        if (el) {
+          el.innerHTML = buildItemHtml(item);
+        }
+      }
+
+      function updateItemSizeDom(item) {
+        const el = els.fileList.querySelector(`[data-item-id="${item.id}"] .file-size-col`);
+        if (el) {
+          el.innerHTML = buildSizeColHtml(item);
+        }
+      }
+
+      function updateItemProgressDom(item) {
+        const el = els.fileList.querySelector(`[data-item-id="${item.id}"]`);
+        if (!el) return;
+        const badge = el.querySelector('.status-badge');
+        const fill = el.querySelector('.item-progress-fill');
+        if (badge) badge.textContent = `压缩中 ${item.progress}%`;
+        if (fill) fill.style.width = `${item.progress}%`;
+      }
+
+      function renderAll() {
+        updateStats();
+        updateControls();
+
+        const filtered = state.items.filter((it) => {
+          if (state.filter === 'image') return it.kind === 'image';
+          if (state.filter === 'video') return it.kind === 'video';
+          if (state.filter === 'done') return it.status === 'done' || it.status === 'kept';
+          return true;
+        });
+
+        // 清空现有卡片（保留 emptyState 引用）
+        els.fileList.innerHTML = '';
+        if (filtered.length === 0) {
+          els.fileList.appendChild(els.emptyState);
+          return;
+        }
+
+        const frag = document.createDocumentFragment();
+        for (const item of filtered) {
+          const row = document.createElement('div');
+          row.className = 'file-item';
+          row.dataset.itemId = item.id;
+          row.innerHTML = buildItemHtml(item);
+          frag.appendChild(row);
+        }
+        els.fileList.appendChild(frag);
+      }
+
+      // 列表按钮事件委托
+      els.fileList.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-act]');
+        if (!btn) return;
+        const act = btn.dataset.act;
+        const id = btn.dataset.id;
+        const item = state.items.find((i) => i.id === id);
+        if (!item) return;
+
+        if (act === 'download' && item.outUrl) {
+          const a = document.createElement('a');
+          a.href = item.outUrl;
+          a.download = item.outName;
+          a.click();
+        } else if (act === 'remove') {
+          item._estCache = null;
+          if (item.origUrl) URL.revokeObjectURL(item.origUrl);
+          if (item.outUrl && item.outUrl !== item.origUrl) URL.revokeObjectURL(item.outUrl);
+          state.items = state.items.filter((i) => i.id !== id);
+          renderAll();
+        } else if (act === 'retry') {
+          if (item.outUrl && item.outUrl !== item.origUrl) URL.revokeObjectURL(item.outUrl);
+          item.status = 'pending';
+          item.progress = 0;
+          item.estSize = null;
+          item.outBlob = null;
+          item.outUrl = null;
+          item.errorMsg = '';
+          renderAll();
+          scheduleEstimation(item.kind);
+        } else if (act === 'preview') {
+          openPreviewModal(item);
+        }
+      });
+
+      // =========================================================
+      // 预览对比弹窗
+      // =========================================================
+      function openPreviewModal(item) {
+        const outSize = item.outBlob ? item.outBlob.size : item.origSize;
+        const savedPct = item.origSize > 0 ? (((item.origSize - outSize) / item.origSize) * 100).toFixed(1) : '0.0';
+
+        els.modalTitle.textContent = `对比预览 — ${item.name}`;
+
+        const statsHtml = `
+          <div class="compare-stats">
+            <div class="compare-stat-box">
+              <span>原始大小 (${item.width}×${item.height})</span>
+              <strong>${formatBytes(item.origSize)}</strong>
+            </div>
+            <div class="compare-stat-box">
+              <span>压缩后大小 (${item.outWidth}×${item.outHeight})</span>
+              <strong>${formatBytes(outSize)}</strong>
+            </div>
+            <div class="compare-stat-box">
+              <span>体积变化</span>
+              <strong style="color: ${outSize < item.origSize ? 'var(--apple-green-dark)' : 'var(--apple-orange)'}">
+                ${outSize < item.origSize ? `节省 ${savedPct}%` : '未减小（已保留原文件）'}
+              </strong>
+            </div>
+          </div>
+        `;
+
+        if (item.kind === 'image') {
+          els.modalBody.innerHTML = `
+            ${statsHtml}
+            <div class="img-compare-wrap" id="imgCompareWrap">
+              <span class="compare-label left">原图</span>
+              <span class="compare-label right">压缩后</span>
+              <div class="img-compare-layer">
+                <img src="${item.outUrl}" alt="压缩后">
+              </div>
+              <div class="img-compare-layer img-compare-before" id="imgCompareBefore">
+                <img src="${item.origUrl}" alt="原图">
+              </div>
+              <div class="compare-divider" id="compareDivider">
+                <div class="compare-handle">⇄</div>
+              </div>
+            </div>
+            <div style="font-size:12px; color:var(--apple-text-secondary); text-align:center;">
+              左右拖动中间滑块，可直观对比压缩前后画质细节
+            </div>
+          `;
+          initCompareSlider();
+        } else {
+          els.modalBody.innerHTML = `
+            ${statsHtml}
+            <div class="video-compare-grid">
+              <div class="video-compare-card">
+                <div style="font-size:12.5px; font-weight:600;">原视频 (${formatBytes(item.origSize)})</div>
+                <video src="${item.origUrl}" controls></video>
+              </div>
+              <div class="video-compare-card">
+                <div style="font-size:12.5px; font-weight:600;">压缩后 (${formatBytes(outSize)})</div>
+                <video src="${item.outUrl}" controls></video>
+              </div>
+            </div>
+          `;
+        }
+
+        els.previewModal.classList.add('open');
+      }
+
+      function initCompareSlider() {
+        const wrap = $('imgCompareWrap');
+        const before = $('imgCompareBefore');
+        const divider = $('compareDivider');
+        if (!wrap || !before || !divider) return;
+
+        let dragging = false;
+        const setPos = (clientX) => {
+          const rect = wrap.getBoundingClientRect();
+          let ratio = ((clientX - rect.left) / rect.width) * 100;
+          ratio = Math.max(2, Math.min(98, ratio));
+          before.style.clipPath = `inset(0 ${100 - ratio}% 0 0)`;
+          divider.style.left = `${ratio}%`;
+        };
+
+        wrap.addEventListener('pointerdown', (e) => {
+          dragging = true;
+          wrap.setPointerCapture(e.pointerId);
+          setPos(e.clientX);
+        });
+        wrap.addEventListener('pointermove', (e) => {
+          if (dragging) setPos(e.clientX);
+        });
+        wrap.addEventListener('pointerup', (e) => {
+          dragging = false;
+          if (wrap.hasPointerCapture(e.pointerId)) {
+            wrap.releasePointerCapture(e.pointerId);
+          }
+        });
+      }
+
+      function closePreviewModal() {
+        els.modalBody.querySelectorAll('video').forEach((v) => {
+          v.pause();
+          v.removeAttribute('src');
+        });
+        els.previewModal.classList.remove('open');
+        els.modalBody.innerHTML = '';
+      }
+
+      els.btnCloseModal.addEventListener('click', closePreviewModal);
+      els.previewModal.addEventListener('click', (e) => {
+        if (e.target === els.previewModal) closePreviewModal();
+      });
+    })();
+  </script>
+</body>
+</html>
