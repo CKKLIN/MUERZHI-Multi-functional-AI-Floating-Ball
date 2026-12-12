@@ -1050,3 +1050,103 @@ onUnmounted(() => {
   color: #1d1d1f;
 }
 </style>
+
+<style>
+/* 液态磨砂玻璃主题（非 scoped，确保 html[data-theme="glass"] 100% 命中） */
+html[data-theme="glass"] .tools-container {
+  background: transparent !important;
+}
+html[data-theme="glass"] .tools-container .tools-header {
+  background: rgba(255, 255, 255, 0.36);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border-bottom-color: rgba(255, 255, 255, 0.55);
+  box-shadow: none;
+}
+html[data-theme="glass"] .tools-container .search-input {
+  background: rgba(255, 255, 255, 0.52);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+html[data-theme="glass"] .tools-container .search-input:focus {
+  background: rgba(255, 255, 255, 0.82);
+  border-color: rgba(223, 142, 66, 0.7);
+}
+html[data-theme="glass"] .tools-container .action-btn:not(.highlight-btn):not(.guide-btn),
+html[data-theme="glass"] .tools-container .secondary-btn {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0.34) 100%);
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  border-color: rgba(255, 255, 255, 0.8);
+  box-shadow:
+    0 3px 10px rgba(45, 40, 90, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+html[data-theme="glass"] .tools-container .action-btn:not(.highlight-btn):not(.guide-btn):hover,
+html[data-theme="glass"] .tools-container .secondary-btn:hover {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.82) 0%, rgba(255, 255, 255, 0.52) 100%);
+}
+html[data-theme="glass"] .tools-container .tools-main {
+  padding: 16px 18px;
+}
+html[data-theme="glass"] .tools-container .app-grid {
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 12px;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+}
+html[data-theme="glass"] .tools-container .empty-state {
+  height: auto;
+  min-height: 260px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.54) 0%, rgba(255, 255, 255, 0.24) 100%);
+  backdrop-filter: blur(28px) saturate(200%);
+  -webkit-backdrop-filter: blur(28px) saturate(200%);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-top-color: rgba(255, 255, 255, 0.95);
+  box-shadow:
+    0 8px 28px rgba(45, 40, 90, 0.08),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.95);
+}
+html[data-theme="glass"] .tools-container .app-card {
+  width: 100%;
+  padding: 14px 8px 10px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.24) 100%);
+  backdrop-filter: blur(26px) saturate(200%);
+  -webkit-backdrop-filter: blur(26px) saturate(200%);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-top-color: rgba(255, 255, 255, 0.95);
+  border-left-color: rgba(255, 255, 255, 0.88);
+  box-shadow:
+    0 8px 24px rgba(140, 82, 32, 0.08),
+    0 2px 6px rgba(45, 40, 90, 0.04),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.95),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.28);
+}
+html[data-theme="glass"] .tools-container .app-card:hover {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.74) 0%, rgba(255, 255, 255, 0.44) 100%);
+  transform: translateY(-1px);
+  box-shadow:
+    0 10px 24px rgba(45, 40, 90, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+}
+html[data-theme="glass"] .tools-container .app-icon-bg {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.82) 0%, rgba(255, 244, 232, 0.65) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow: 0 4px 12px rgba(223, 142, 66, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+html[data-theme="glass"] .tools-container .dropdown-menu,
+html[data-theme="glass"] .tools-container .guide-modal {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.78) 0%, rgba(250, 245, 238, 0.64) 100%);
+  backdrop-filter: blur(28px) saturate(200%);
+  -webkit-backdrop-filter: blur(28px) saturate(200%);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 12px 32px rgba(45, 40, 90, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+</style>

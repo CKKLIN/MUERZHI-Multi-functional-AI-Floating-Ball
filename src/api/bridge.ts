@@ -407,6 +407,8 @@ const muerzhiAPI = {
   getAppI18n: () => cmd<{ locale: string; messages: Record<string, string> }>('get_app_i18n'),
   onAppLocaleChanged: (callback: (data: { locale: string }) => void) =>
     on('app-locale-changed', callback),
+  onAppThemeChanged: (callback: (data: { theme: string }) => void) =>
+    on('app-theme-changed', callback),
 
   // ===== Todo / 待办便签（P3 迁移）=====
   todoGet: () => cmd<unknown[]>('todo_get'),
@@ -439,6 +441,8 @@ const muerzhiAPI = {
   openCustomTool: (relativePath: string) => cmd<void>('open_custom_tool', { relativePath }),
   readCustomToolContent: (relativePath: string) => cmd<string>('read_custom_tool_content', { relativePath }),
   getInitialToolTab: () => cmd<any>('get_initial_tool_tab'),
+  pickToolLocalFile: (extensions?: string[]) => cmd<any>('pick_tool_local_file', { extensions: extensions ?? null }),
+  writeToolLocalFile: (path: string, content: string) => cmd<void>('write_tool_local_file', { path, content }),
   onOpenToolTab: (cb: (tool: any) => void) => on('open-tool-tab', cb),
   showToolsWindow: () => cmd<void>('show_tools_window'),
 

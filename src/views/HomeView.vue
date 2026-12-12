@@ -587,7 +587,7 @@ watch(() => isConverting.value, (val) => {
 </script>
 
 <template>
-  <Layout>
+  <Layout accent="record">
     <div class="home">
       <!-- 标签栏 -->
       <div class="tab-bar">
@@ -1025,4 +1025,23 @@ watch(() => isConverting.value, (val) => {
 .bubble-leave-active { transition: all 0.2s ease; }
 .bubble-enter-from { opacity: 0; transform: translateY(-12px) scale(0.95); }
 .bubble-leave-to { opacity: 0; transform: translateY(-8px) scale(0.95); }
+</style>
+
+<style>
+/* 液态磨砂玻璃主题 */
+html[data-theme="glass"] .home .tab-btn,
+html[data-theme="glass"] .home .format-btn,
+html[data-theme="glass"] .home .convert-bubble {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.3) 100%);
+  backdrop-filter: blur(22px) saturate(190%);
+  -webkit-backdrop-filter: blur(22px) saturate(190%);
+  border-color: rgba(255, 255, 255, 0.78);
+  box-shadow:
+    0 6px 20px rgba(45, 40, 90, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+html[data-theme="glass"] .home .tab-btn:hover:not(.active),
+html[data-theme="glass"] .home .format-btn:hover:not(.active) {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.76) 0%, rgba(255, 255, 255, 0.48) 100%);
+}
 </style>

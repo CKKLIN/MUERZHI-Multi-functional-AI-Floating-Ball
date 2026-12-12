@@ -55,7 +55,7 @@ pub fn force_redraw(win: &tauri::WebviewWindow) {
 #[cfg(not(windows))]
 pub fn force_redraw(_win: &tauri::WebviewWindow) {}
 
-/// 为无边框窗口设置系统级硬件圆角（Windows 11 DWM 原生硬件圆角支持）
+/// 为无边框透明窗口移除系统非客户区边框（解决聚焦/失焦时顶部出现直角边框问题）
 #[cfg(windows)]
 pub fn apply_window_corners(win: &tauri::WebviewWindow) {
     let Ok(hwnd) = win.hwnd() else {
@@ -66,8 +66,43 @@ pub fn apply_window_corners(win: &tauri::WebviewWindow) {
         return;
     }
 
-    // Windows 11 DWMWA_WINDOW_CORNER_PREFERENCE (33):
-    // 0 = DWMWCP_DEFAULT, 1 = DWMWCP_DONOTROUND, 2 = DWMWCP_ROUND (8~12px), 3 = DWMWCP_ROUNDSMALL (4px)
+    // 0. 子类化窗口过程：拦截 WM_NCPAINT 与 WM_NCACTIVATE，防止窗口失焦时
+    //    DefWindowProc 在圆角上方重绘非客户区直角边框（lParam = -1 禁止重绘 NC 区）。
+    install_nc_guard(hwnd as isize);
+
+    // 1. 清除 WS_CAPTION | WS_THICKFRAME 并启用 WS_POPUP：
+    //    Windows 11 DWM 会给非 WS_POPUP 的透明窗口在失焦时绘制矩形/8px背板，
+    //    加上 WS_POPUP 后 DWM 走纯 Alpha 合成，聚焦/失焦圆角下方都不会露出直角或小圆角。
+    unsafe {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongW, SetWindowLongW, SetWindowPos, GWL_STYLE, SWP_FRAMECHANGED,
+            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, WS_CAPTION,
+            WS_POPUP, WS_THICKFRAME,
+        };
+        let style = GetWindowLongW(hwnd as _, GWL_STYLE) as u32;
+        if style != 0 {
+            let desired = (style & !(WS_CAPTION | WS_THICKFRAME)) | WS_POPUP;
+            if desired != style {
+                SetWindowLongW(hwnd as _, GWL_STYLE, desired as i32);
+                SetWindowPos(
+                    hwnd as _,
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_FRAMECHANGED
+                        | SWP_NOMOVE
+                        | SWP_NOSIZE
+                        | SWP_NOZORDER
+                        | SWP_NOOWNERZORDER
+                        | SWP_NOACTIVATE,
+                );
+            }
+        }
+    }
+
+    // 2. Windows 11 DWMWA_WINDOW_CORNER_PREFERENCE (33) & DWMWA_BORDER_COLOR (34)
     type DwmSetWindowAttributeFn = unsafe extern "system" fn(
         hwnd: *mut std::ffi::c_void,
         dw_attribute: u32,
@@ -92,14 +127,78 @@ pub fn apply_window_corners(win: &tauri::WebviewWindow) {
         }
     });
     if let Some(func) = func {
-        let preference: u32 = 2; // DWMWCP_ROUND
+        // 透明无边框窗口由 WebView2 CSS 自己渲染圆角，禁用 DWM 强制圆角裁切与系统 1px 边框。
+        const DWMWCP_DONOTROUND: u32 = 1;
+        const DWMWA_BORDER_COLOR: u32 = 34;
+        const DWMWA_COLOR_NONE: u32 = 0xFFFFFFFE;
         unsafe {
             let _ = func(
                 hwnd,
-                33,
-                &preference as *const _ as *const _,
+                33, // DWMWA_WINDOW_CORNER_PREFERENCE
+                &DWMWCP_DONOTROUND as *const _ as *const _,
                 std::mem::size_of::<u32>() as u32,
             );
+            let _ = func(
+                hwnd,
+                DWMWA_BORDER_COLOR,
+                &DWMWA_COLOR_NONE as *const _ as *const _,
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+}
+
+#[cfg(windows)]
+fn install_nc_guard(hwnd_val: isize) {
+    use std::collections::HashMap;
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CallWindowProcW, SetWindowLongPtrW, GWLP_WNDPROC, WM_NCACTIVATE, WM_NCDESTROY, WM_NCPAINT,
+        WNDPROC,
+    };
+
+    static ORIG_PROCS: OnceLock<Mutex<HashMap<isize, isize>>> = OnceLock::new();
+
+    unsafe extern "system" fn nc_guard_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        let map = ORIG_PROCS.get_or_init(|| Mutex::new(HashMap::new()));
+        let orig = map.lock().ok().and_then(|m| m.get(&(hwnd as isize)).copied());
+        if msg == WM_NCPAINT {
+            return 0;
+        }
+        if msg == WM_NCDESTROY {
+            if let Ok(mut m) = map.lock() {
+                m.remove(&(hwnd as isize));
+            }
+        }
+        let next_lparam = if msg == WM_NCACTIVATE { -1 } else { lparam };
+        if let Some(prev) = orig {
+            let proc_fn: WNDPROC = Some(std::mem::transmute(prev));
+            return CallWindowProcW(proc_fn, hwnd, msg, wparam, next_lparam);
+        }
+        0
+    }
+
+    let map = ORIG_PROCS.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut guard = match map.lock() {
+        Ok(g) => g,
+        Err(_) => return,
+    };
+    if guard.contains_key(&hwnd_val) {
+        return;
+    }
+    unsafe {
+        let prev = SetWindowLongPtrW(
+            hwnd_val as HWND,
+            GWLP_WNDPROC,
+            nc_guard_proc as *const () as isize,
+        );
+        if prev != 0 {
+            guard.insert(hwnd_val, prev);
         }
     }
 }
@@ -306,6 +405,7 @@ pub fn setup_main_window_close_guard(app: &tauri::AppHandle) {
     let Some(main) = app.get_webview_window("main") else {
         return;
     };
+    apply_window_corners(&main);
     let app = app.clone();
     main.on_window_event(move |event| {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {

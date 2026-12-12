@@ -336,7 +336,147 @@ body.flat .island:not(.expanded):not(.has-card) .island-actions{
   max-width:0;opacity:0;margin-left:-6px;pointer-events:none;
   transform:scale(0.5);
 }
+
+/* 液态磨砂玻璃主题下保持 AI 悬浮岛实体不透明，确保在任意桌面背景上清晰易读 */
+html[data-theme="glass"] .island{
+  background:linear-gradient(150deg, #ffffff 0%, #f1f5fb 100%);
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+  border:1px solid rgba(22,28,52,0.1);
+  box-shadow:
+    0 6px 20px rgba(22,28,52,0.14),
+    inset 0 1px 0 #ffffff;
+}
+html[data-theme="glass"] .island:not(.expanded):not(.has-card):hover{
+  background:linear-gradient(150deg, #ffffff 0%, #e9f0fa 100%);
+  border-color:rgba(22,28,52,0.16);
+  box-shadow:
+    0 8px 24px rgba(22,28,52,0.18),
+    inset 0 1px 0 #ffffff;
+}
+html[data-theme="glass"] .island.expanded,
+html[data-theme="glass"] .island.has-card{
+  border-radius:16px;
+  background:linear-gradient(155deg, #ffffff 0%, #f2f8f6 100%);
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+  border:1px solid rgba(20,30,48,0.1);
+  box-shadow:
+    0 14px 38px rgba(20,30,48,0.16),
+    inset 0 1px 0 #ffffff;
+}
+html[data-theme="glass"] .island-row:hover{background:#f3f7f6}
+html[data-theme="glass"] .island.expanded .island-row,
+html[data-theme="glass"] .island.has-card .island-row{
+  border-bottom-color:rgba(30,42,56,0.08);
+  background:#f7fbfa;
+  border-radius:16px 16px 0 0;
+}
+html[data-theme="glass"] .ai-label{color:#334155;font-weight:500}
+html[data-theme="glass"] .ai-label.active{color:#0f172a;font-weight:600}
+html[data-theme="glass"] .working-count-badge{
+  background:#e6f7f1;color:#059669;border-color:#a7f3d0;
+}
+html[data-theme="glass"] .btn-console{
+  border-radius:999px;
+  background:#ffffff;color:#334155;border-color:#dce4ea;
+  box-shadow:0 1px 3px rgba(20,30,48,0.06);
+}
+html[data-theme="glass"] .btn-console:hover{
+  background:#f0fdfa;color:#0f766e;border-color:#99f6e4;
+}
+html[data-theme="glass"] .expand-arrow{color:#64748b}
+html[data-theme="glass"] .island-row:hover .expand-arrow{color:#0f766e}
+html[data-theme="glass"] .expand-arrow.expanded{color:#10b981}
+html[data-theme="glass"] .sessions-list::-webkit-scrollbar-thumb{background:rgba(28,36,52,0.18)}
+html[data-theme="glass"] .sessions-empty{color:#64748b}
+html[data-theme="glass"] .empty-text{color:#334155}
+html[data-theme="glass"] .empty-sub{color:#64748b}
+html[data-theme="glass"] .session-item{
+  border-radius:10px;
+  background:#ffffff;
+  border:1px solid #e5ebf1;
+  box-shadow:0 2px 8px rgba(20,30,48,0.04);
+}
+html[data-theme="glass"] .session-item:hover{
+  background:#f8fafc;
+  border-color:#cbd5e1;
+}
+html[data-theme="glass"] .session-item.working{
+  background:#ecfdf5;
+  border-color:#6ee7b7;
+  box-shadow:0 3px 10px rgba(16,185,129,0.08);
+}
+html[data-theme="glass"] .session-item.thinking{
+  background:#fffbeb;
+  border-color:#fcd34d;
+  box-shadow:0 3px 10px rgba(245,158,11,0.08);
+}
+html[data-theme="glass"] .session-title-text{color:#182032}
+html[data-theme="glass"] .session-tag{background:#f1f5f9;color:#475569}
+html[data-theme="glass"] .session-tag.working{background:#d1fae5;color:#059669}
+html[data-theme="glass"] .session-tag.thinking{background:#fef3c7;color:#d97706}
+html[data-theme="glass"] .session-tag.notification{background:#ede9fe;color:#7c3aed}
+html[data-theme="glass"] .session-tag.error{background:#fee2e2;color:#dc2626}
+html[data-theme="glass"] .session-tag.done{background:#dcfce7;color:#16a34a}
+html[data-theme="glass"] .session-meta{color:#64748b}
+html[data-theme="glass"] .session-time{color:#94a3b8}
+html[data-theme="glass"] .perm-banner,
+html[data-theme="glass"] .question-banner{
+  background:#f8fafc;
+  border-top-color:#e2e8f0;
+  border-bottom-color:#e2e8f0;
+}
+html[data-theme="glass"] .perm-banner-text{color:#182032}
+html[data-theme="glass"] .perm-banner-dot{background:#10b981;box-shadow:0 0 8px rgba(16,185,129,0.55)}
+html[data-theme="glass"] .perm-row-label{color:#64748b}
+html[data-theme="glass"] .perm-tool{color:#059669}
+html[data-theme="glass"] .perm-input,
+html[data-theme="glass"] .question-opt{
+  border-radius:8px;
+  background:#ffffff;color:#1e2638;
+  border-color:#e2e8f0;
+  box-shadow:inset 0 1px 2px rgba(20,30,48,0.03);
+}
+html[data-theme="glass"] .question-opt.selectable:hover{
+  background:#fffbeb;border-color:#fbbf24;
+}
+html[data-theme="glass"] .question-opt.selectable.selected{
+  background:#ecfdf5;border-color:#10b981;
+}
+html[data-theme="glass"] .perm-btn{border-radius:8px}
+html[data-theme="glass"] .perm-btn.allow{
+  background:linear-gradient(135deg, #34d399 0%, #10b981 100%);
+  color:#fff;box-shadow:0 3px 10px rgba(16,185,129,0.28);
+}
+html[data-theme="glass"] .perm-btn.deny,
+html[data-theme="glass"] .question-btn{
+  border-radius:8px;
+  background:#ffffff;color:#334155;border-color:#cbd5e1;
+}
+html[data-theme="glass"] .perm-btn.always{
+  background:#ecfdf5;color:#047857;border-color:#6ee7b7;
+}
+html[data-theme="glass"] .question-banner-text{color:#b45309}
+html[data-theme="glass"] .question-progress{color:#d97706}
+html[data-theme="glass"] .question-text{color:#182032}
+html[data-theme="glass"] .question-opt-label{color:#059669}
+html[data-theme="glass"] .question-opt-desc{color:#475569}
+html[data-theme="glass"] .question-hint{color:#64748b}
+html[data-theme="glass"] .question-other{
+  background:#ffffff;color:#182032;border-color:#fbbf24;
+}
+html[data-theme="glass"] .qmark{color:#64748b;border-color:#94a3b8}
+html[data-theme="glass"] .question-close{color:#64748b}
+html[data-theme="glass"] body.flat .island:not(.expanded):not(.has-card){
+  background:linear-gradient(150deg, #ffffff 0%, #f1f5fb 100%);
+  border-color:rgba(22,28,52,0.1);
+  box-shadow:0 4px 14px rgba(22,28,52,0.14);
+}
+html[data-theme="glass"] body.flat .island:not(.expanded):not(.has-card) .ai-label{color:#334155}
+html[data-theme="glass"] body.flat .island:not(.expanded):not(.has-card) .ai-label.active{color:#0f172a}
 </style>
+<script src="./theme-sync.js"></script>
 </head>
 <body>
 <div class="island" id="island">

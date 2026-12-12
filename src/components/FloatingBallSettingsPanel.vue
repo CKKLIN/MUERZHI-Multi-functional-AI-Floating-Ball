@@ -2,13 +2,15 @@
 // 悬浮球专属设置面板 —— 复用 AiSettingsPanel 的 CSS 变量与 .settings-group/.setting-row/.toggle-btn 结构
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import type { BallMenuKey, FloatingBallSettings, AppLocale } from '../env.d.ts'
+import type { BallMenuKey, AppLocale, AppTheme } from '../env.d.ts'
 import { t } from '../stores/i18n'
+import { getTheme, setLocalTheme } from '../stores/theme'
 
 const visible = ref(true)
 const alwaysOnTop = ref(true)
 const openAtLogin = ref(false)
 const locale = ref<AppLocale>('zh')
+const theme = ref<AppTheme>(getTheme())
 const menuItems = ref<Record<BallMenuKey, boolean>>({
   record: true, ai: true, todo: true, tools: true, settings: true,
 })
@@ -30,6 +32,8 @@ async function loadSettings() {
     alwaysOnTop.value = s.alwaysOnTop
     openAtLogin.value = s.openAtLogin
     locale.value = s.locale ?? 'zh'
+    theme.value = s.theme === 'classic' ? 'classic' : 'glass'
+    setLocalTheme(theme.value)
     menuItems.value = s.menuItems
   } catch (e) {
     console.error('[FloatingBallSettingsPanel] loadSettings error:', e)
@@ -48,6 +52,23 @@ async function setLocale(l: AppLocale) {
   } catch (e) {
     console.error('[FloatingBallSettingsPanel] setLocale error:', e)
     locale.value = prev
+  }
+}
+
+async function setTheme(nextTheme: AppTheme) {
+  if (nextTheme === theme.value) return
+  const prev = theme.value
+  theme.value = nextTheme
+  setLocalTheme(nextTheme)
+  try {
+    const s = await window.muerzhiAPI.setFloatingBallSettings({ theme: nextTheme })
+    const resolved: AppTheme = s.theme === 'classic' ? 'classic' : 'glass'
+    theme.value = resolved
+    setLocalTheme(resolved)
+  } catch (e) {
+    console.error('[FloatingBallSettingsPanel] setTheme error:', e)
+    theme.value = prev
+    setLocalTheme(prev)
   }
 }
 
@@ -126,292 +147,526 @@ onMounted(loadSettings)
 <template>
   <div class="fb-settings-panel">
     <div class="settings-body">
-      <div class="settings-group">
-        <div class="group-header">{{ t('settings.group.ball') }}</div>
-        <div class="settings-section">
-          <div class="setting-row">
-            <div class="row-text">
-              <div class="row-label">{{ t('settings.ball.show') }}</div>
-              <div class="row-desc">{{ t('settings.ball.showDesc') }}</div>
-            </div>
-            <button class="toggle-btn" :class="{ on: visible }" @click="toggleVisible">
-              <span class="toggle-knob"></span>
-            </button>
-          </div>
-          <div class="setting-row">
-            <div class="row-text">
-              <div class="row-label">{{ t('settings.ball.alwaysOnTop') }}</div>
-              <div class="row-desc">{{ t('settings.ball.alwaysOnTopDesc') }}</div>
-            </div>
-            <button class="toggle-btn" :class="{ on: alwaysOnTop }" @click="toggleAlwaysOnTop">
-              <span class="toggle-knob"></span>
-            </button>
-          </div>
-          <div class="setting-row">
-            <div class="row-text">
-              <div class="row-label">{{ t('settings.ball.resetPos') }}</div>
-              <div class="row-desc">{{ t('settings.ball.resetPosDesc') }}</div>
-            </div>
-            <button class="reset-btn" @click="resetPosition">{{ t('common.reset') }}</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="settings-group">
-        <div class="group-header">{{ t('settings.group.menu') }}</div>
-        <div class="settings-section">
-          <div class="menu-chips">
+      <!-- 悬浮球与快捷菜单 -->
+      <div class="glass-group">
+        <div class="glass-group-title">{{ t('settings.group.ball') }}</div>
+        <div class="glass-card">
+          <div class="glass-row" v-tip="t('settings.ball.showDesc')">
+            <span class="glass-label">{{ t('settings.ball.show') }}</span>
             <button
-              v-for="m in BALL_MENUS"
-              :key="m.key"
-              class="menu-chip"
-              :class="[{ on: menuItems[m.key] }, 'menu-chip-' + m.key]"
-              @click="toggleMenuItem(m.key)"
+              class="glass-toggle"
+              :class="{ on: visible }"
+              :aria-pressed="visible"
+              @click="toggleVisible"
             >
-              {{ t(m.labelKey) }}
+              <span class="glass-toggle-knob"></span>
             </button>
+          </div>
+
+          <div class="glass-row" v-tip="t('settings.ball.alwaysOnTopDesc')">
+            <span class="glass-label">{{ t('settings.ball.alwaysOnTop') }}</span>
+            <button
+              class="glass-toggle"
+              :class="{ on: alwaysOnTop }"
+              :aria-pressed="alwaysOnTop"
+              @click="toggleAlwaysOnTop"
+            >
+              <span class="glass-toggle-knob"></span>
+            </button>
+          </div>
+
+          <div class="glass-row" v-tip="t('settings.ball.resetPosDesc')">
+            <span class="glass-label">{{ t('settings.ball.resetPos') }}</span>
+            <button class="glass-pill-btn" @click="resetPosition">{{ t('common.reset') }}</button>
+          </div>
+
+          <div class="glass-divider"></div>
+
+          <div class="glass-subblock">
+            <div class="glass-sublabel">{{ t('settings.group.menu') }}</div>
+            <div class="glass-chips">
+              <button
+                v-for="m in BALL_MENUS"
+                :key="m.key"
+                class="glass-chip"
+                :class="[{ on: menuItems[m.key] }, 'glass-chip-' + m.key]"
+                @click="toggleMenuItem(m.key)"
+              >
+                {{ t(m.labelKey) }}
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
-      <div class="settings-group">
-        <div class="group-header">{{ t('settings.group.language') }}</div>
-        <div class="settings-section">
-          <div class="setting-row">
-            <div class="row-text">
-              <div class="row-label">{{ t('settings.language.label') }}</div>
-              <div class="row-desc">{{ t('settings.language.desc') }}</div>
-            </div>
-            <div class="lang-switcher">
+      <!-- 通用与系统 -->
+      <div class="glass-group">
+        <div class="glass-group-title">{{ t('settings.group.system') }}</div>
+        <div class="glass-card">
+          <div class="glass-row" v-tip="t('settings.theme.desc')">
+            <span class="glass-label">{{ t('settings.theme.label') }}</span>
+            <div class="glass-segmented">
               <button
-                class="lang-btn"
+                class="glass-seg-btn"
+                :class="{ on: theme === 'glass' }"
+                @click="setTheme('glass')"
+              >{{ t('settings.theme.glass') }}</button>
+              <button
+                class="glass-seg-btn"
+                :class="{ on: theme === 'classic' }"
+                @click="setTheme('classic')"
+              >{{ t('settings.theme.classic') }}</button>
+            </div>
+          </div>
+
+          <div class="glass-row" v-tip="t('settings.language.desc')">
+            <span class="glass-label">{{ t('settings.language.label') }}</span>
+            <div class="glass-segmented">
+              <button
+                class="glass-seg-btn"
                 :class="{ on: locale === 'zh' }"
                 @click="setLocale('zh')"
               >中</button>
               <button
-                class="lang-btn"
+                class="glass-seg-btn"
                 :class="{ on: locale === 'en' }"
                 @click="setLocale('en')"
               >EN</button>
             </div>
           </div>
-        </div>
-      </div>
 
-      <div class="settings-group">
-        <div class="group-header">{{ t('settings.group.system') }}</div>
-        <div class="settings-section">
-          <div class="setting-row">
-            <div class="row-text">
-              <div class="row-label">{{ t('settings.system.openAtLogin') }}</div>
-              <div class="row-desc">{{ t('settings.system.openAtLoginDesc') }}</div>
-            </div>
-            <button class="toggle-btn" :class="{ on: openAtLogin }" @click="toggleOpenAtLogin">
-              <span class="toggle-knob"></span>
+          <div class="glass-row" v-tip="t('settings.system.openAtLoginDesc')">
+            <span class="glass-label">{{ t('settings.system.openAtLogin') }}</span>
+            <button
+              class="glass-toggle"
+              :class="{ on: openAtLogin }"
+              :aria-pressed="openAtLogin"
+              @click="toggleOpenAtLogin"
+            >
+              <span class="glass-toggle-knob"></span>
             </button>
           </div>
         </div>
       </div>
 
-      <div class="settings-group">
-        <div class="group-header">{{ t('settings.group.about') }}</div>
-        <div class="settings-section">
-          <div class="about-card" @click="openRepo" v-tip="REPO_URL">
-            <div class="about-github">
-              <svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>
-              </svg>
-            </div>
-            <div class="row-text">
-              <div class="row-label">{{ t('settings.about.appName') }}</div>
-              <div class="row-desc">{{ t('settings.about.desc') }}</div>
-              <div class="row-desc author-line">{{ t('settings.about.author') }}</div>
-            </div>
-            <span class="about-link">{{ t('settings.about.github') }} ↗</span>
-          </div>
-        </div>
+      <!-- 加载状态 -->
+      <div class="loading-row" v-if="loading">
+        <span class="loading-dot"></span>
+        <span>{{ t('common.loading') }}</span>
       </div>
 
-      <div class="settings-group" v-if="loading">
-        <div class="loading-row">
-          <span class="loading-dot"></span>
-          <span>{{ t('common.loading') }}</span>
-        </div>
-      </div>
+      <!-- 底部极简关于栏 -->
+      <button
+        class="glass-about-bar"
+        @click="openRepo"
+        v-tip="`${t('settings.about.desc')} · ${t('settings.about.author')}`"
+      >
+        <span class="glass-about-left">
+          <span class="glass-about-icon">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>
+            </svg>
+          </span>
+          <span class="glass-about-name">{{ t('settings.about.appName') }}</span>
+        </span>
+        <span class="glass-about-link">GitHub ↗</span>
+      </button>
     </div>
   </div>
 </template>
 
 <style scoped>
-/* 悬浮球专属设置面板
-   主题色取悬浮球自身的品牌靛蓝（floating-ball.ts 的 #4a6cf7 / #4e5cd4）。
-   3D 立体感参考「录屏窗口」的 RecordingControls.vue，统一手法：
-   135deg 斜切渐变（左上受光）+ 方向性描边（上/左亮、下/右暗）+
-   左上内高光 + 右下内阴影 + 外投影；
-   hover 向左上浮起 translate(-1px,-1px)，按下向右下凹陷 translate(1px,1px)+inset。 */
 .fb-settings-panel {
-  /* 悬浮球设置主题色 = 薰衣草紫，映射到全局 --surface-accent*；
-     壳层(.settings-section/.group-header/.toggle-btn/.menu-chip)已在全局 style.css 定义 */
-  --accent: #8B79AD;
-  --accent-hover: #AA99C9;
-  --accent-bg: rgba(139, 121, 173, 0.13);
-  --surface-accent: #8B79AD;
-  --surface-accent-grad: linear-gradient(135deg, #AA99C9 0%, #8B79AD 100%);
-  --surface-accent-glow: rgba(139, 121, 173, 0.32);
-  --surface-accent-bg: rgba(139, 121, 173, 0.13);
+  --glass-accent: #7f6eb8;
+  --glass-accent-grad: linear-gradient(135deg, #9d8cd6 0%, #7a67b6 100%);
+  --glass-accent-glow: rgba(127, 110, 184, 0.28);
 
   display: flex;
   flex-direction: column;
   height: 100%;
   flex: 1;
   min-height: 0;
-  /* 页面底与录屏工具条同款灰渐变，衬托白色卡片/按钮浮起 */
-  background: linear-gradient(180deg, #f0f0f4 0%, #e4e4ea 100%);
-  animation: fbFadeIn 0.18s ease;
+  background: transparent;
+  animation: fbFadeIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes fbFadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .settings-body {
   overflow-y: auto;
   flex: 1;
   min-height: 0;
-  padding: 16px 20px 24px;
-}
-
-/* 壳层(.settings-group/.group-header/.settings-section/.setting-row/.row-text/.row-desc/.menu-chip/.toggle-btn/.toggle-knob/.loading-*)已在全局 style.css 定义，本组件不再重复。 */
-
-/* 重置位置按钮：白色斜切按钮（同录屏「停止」按钮），按下凹陷 */
-.reset-btn {
-  flex-shrink: 0;
-  padding: 5px 14px;
-  font-size: 12px;
-  font-weight: 500;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.7);
-  border-top-color: rgba(255, 255, 255, 0.9);
-  border-left-color: rgba(255, 255, 255, 0.85);
-  border-right-color: rgba(200, 200, 210, 0.4);
-  border-bottom-color: rgba(190, 190, 200, 0.5);
-  background: var(--surface-grad);
-  color: var(--text-secondary);
-  cursor: pointer;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.5);
-  transition: all 0.2s var(--bevel-ease);
-  box-shadow: var(--bevel-shadow);
-}
-.reset-btn:hover {
-  border-top-color: rgba(255, 255, 255, 0.95);
-  background: var(--surface-grad-hover);
-  color: var(--text-primary);
-  transform: translate(-1px, -1px);
-  box-shadow: var(--bevel-shadow-hover);
-}
-.reset-btn:active {
-  background: var(--surface-grad-active);
-  border-color: rgba(175, 175, 190, 0.5);
-  border-top-color: rgba(190, 190, 205, 0.6);
-  transform: translate(1px, 1px);
-  box-shadow: var(--bevel-shadow-active);
-}
-
-/* 页面加载动画（loading-row/dot 已在全局） */
-@keyframes fbFadeIn {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-/* 语言切换：两个胶囊按钮，选中态用品牌靛蓝实底 */
-.lang-switcher {
+  padding: 8px 14px 10px;
   display: flex;
-  gap: 6px;
-  flex-shrink: 0;
-}
-.lang-btn {
-  min-width: 40px;
-  padding: 5px 10px;
-  font-size: 12px;
-  font-weight: 600;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.7);
-  border-top-color: rgba(255, 255, 255, 0.9);
-  border-left-color: rgba(255, 255, 255, 0.85);
-  border-right-color: rgba(200, 200, 210, 0.4);
-  border-bottom-color: rgba(190, 190, 200, 0.5);
-  background: var(--surface-grad);
-  color: var(--text-secondary);
-  cursor: pointer;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.5);
-  box-shadow: var(--bevel-shadow);
-  transition: all 0.2s var(--bevel-ease);
-}
-.lang-btn:hover {
-  background: var(--surface-grad-hover);
-  color: var(--text-primary);
-  transform: translate(-1px, -1px);
-}
-.lang-btn.on {
-  background: var(--surface-accent-grad);
-  color: #fff;
-  border-color: rgba(255, 255, 255, 0.4);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-  box-shadow: var(--surface-accent-glow);
+  flex-direction: column;
+  gap: 7px;
 }
 
-/* 关于/作者卡：整卡可点跳转 GitHub，立体手法与 reset-btn 同源 */
-.about-card {
+.glass-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.glass-group-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  color: rgba(58, 62, 82, 0.62);
+  padding: 0 6px;
+}
+
+/* 液态磨砂玻璃卡片 */
+.glass-card {
+  position: relative;
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.54) 0%,
+    rgba(255, 255, 255, 0.3) 100%
+  );
+  backdrop-filter: blur(28px) saturate(200%);
+  -webkit-backdrop-filter: blur(28px) saturate(200%);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  border-top-color: rgba(255, 255, 255, 0.95);
+  border-left-color: rgba(255, 255, 255, 0.88);
+  border-radius: 14px;
+  padding: 4px 14px;
+  box-shadow:
+    0 8px 28px rgba(45, 40, 90, 0.08),
+    0 2px 6px rgba(45, 40, 90, 0.04),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.95),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.32);
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.glass-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.7);
-  border-top-color: rgba(255, 255, 255, 0.9);
-  border-left-color: rgba(255, 255, 255, 0.85);
-  border-right-color: rgba(200, 200, 210, 0.4);
-  border-bottom-color: rgba(190, 190, 200, 0.5);
-  background: var(--surface-grad);
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 33px;
+  padding: 2px 0;
+}
+
+.glass-row + .glass-row {
+  border-top: 1px solid rgba(130, 138, 170, 0.12);
+}
+
+.glass-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(28, 30, 44, 0.9);
+  letter-spacing: 0.1px;
+}
+
+.glass-divider {
+  height: 1px;
+  background: rgba(130, 138, 170, 0.12);
+  margin: 1px 0;
+}
+
+.glass-subblock {
+  padding: 6px 0 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.glass-sublabel {
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(58, 62, 82, 0.72);
+}
+
+/* 液态玻璃开关 */
+.glass-toggle {
+  width: 40px;
+  height: 22px;
+  border-radius: 999px;
+  background: rgba(120, 126, 150, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.1);
+  cursor: pointer;
+  position: relative;
+  flex-shrink: 0;
+  padding: 0;
+  outline: none;
+  transition: background 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+}
+
+.glass-toggle.on {
+  background: var(--glass-accent-grad);
+  border-color: rgba(255, 255, 255, 0.45);
+  box-shadow:
+    0 2px 10px var(--glass-accent-glow),
+    inset 0 1px 1px rgba(255, 255, 255, 0.45);
+}
+
+.glass-toggle-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #ffffff 0%, #f1f2f7 100%);
+  box-shadow:
+    0 1px 4px rgba(0, 0, 0, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  transition: transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1), width 0.18s ease;
+}
+
+.glass-toggle.on .glass-toggle-knob {
+  transform: translateX(18px);
+}
+
+.glass-toggle:active .glass-toggle-knob {
+  width: 20px;
+}
+
+.glass-toggle.on:active .glass-toggle-knob {
+  transform: translateX(14px);
+}
+
+/* 轻盈玻璃胶囊按钮 */
+.glass-pill-btn {
+  flex-shrink: 0;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  background: rgba(255, 255, 255, 0.58);
+  color: rgba(42, 46, 66, 0.84);
+  cursor: pointer;
+  box-shadow:
+    0 2px 6px rgba(31, 38, 68, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: all 0.18s ease;
+}
+
+.glass-pill-btn:hover {
+  background: rgba(255, 255, 255, 0.85);
+  color: rgba(20, 22, 36, 0.96);
+  transform: translateY(-0.5px);
+}
+
+.glass-pill-btn:active {
+  transform: scale(0.97);
+}
+
+/* 菜单开关胶囊 */
+.glass-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.glass-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.48);
+  color: rgba(58, 62, 82, 0.78);
+  font-size: 11.5px;
+  font-weight: 500;
   cursor: pointer;
   user-select: none;
-  transition: all 0.2s var(--bevel-ease);
-  box-shadow: var(--bevel-shadow);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  transition: all 0.18s ease;
 }
-.about-card:hover {
-  background: var(--surface-grad-hover);
-  transform: translate(-1px, -1px);
-  box-shadow: var(--bevel-shadow-hover);
+
+.glass-chip:hover {
+  background: rgba(255, 255, 255, 0.78);
+  color: rgba(28, 30, 44, 0.95);
 }
-.about-card:active {
-  background: var(--surface-grad-active);
-  border-color: rgba(175, 175, 190, 0.5);
-  border-top-color: rgba(190, 190, 205, 0.6);
-  transform: translate(1px, 1px);
-  box-shadow: var(--bevel-shadow-active);
+
+.glass-chip:active {
+  transform: scale(0.96);
 }
-.about-github {
-  flex-shrink: 0;
-  width: 38px;
-  height: 38px;
+
+.glass-chip.on {
+  color: #fff;
+  font-weight: 600;
+  border-color: rgba(255, 255, 255, 0.45);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  box-shadow:
+    0 3px 10px rgba(31, 38, 68, 0.12),
+    inset 0 1px 1px rgba(255, 255, 255, 0.48);
+}
+
+.glass-chip-record.on {
+  background: linear-gradient(135deg, rgba(242, 136, 153, 0.92), rgba(223, 100, 120, 0.92));
+  box-shadow: 0 3px 10px rgba(223, 100, 120, 0.28), inset 0 1px 1px rgba(255, 255, 255, 0.48);
+}
+
+.glass-chip-ai.on {
+  background: linear-gradient(135deg, rgba(84, 196, 172, 0.92), rgba(47, 166, 140, 0.92));
+  box-shadow: 0 3px 10px rgba(47, 166, 140, 0.28), inset 0 1px 1px rgba(255, 255, 255, 0.48);
+}
+
+.glass-chip-todo.on {
+  background: linear-gradient(135deg, rgba(123, 155, 240, 0.92), rgba(86, 124, 224, 0.92));
+  box-shadow: 0 3px 10px rgba(86, 124, 224, 0.28), inset 0 1px 1px rgba(255, 255, 255, 0.48);
+}
+
+.glass-chip-tools.on {
+  background: linear-gradient(135deg, rgba(240, 172, 105, 0.92), rgba(223, 142, 66, 0.92));
+  box-shadow: 0 3px 10px rgba(223, 142, 66, 0.28), inset 0 1px 1px rgba(255, 255, 255, 0.48);
+}
+
+.glass-chip-settings.on {
+  background: linear-gradient(135deg, rgba(170, 153, 201, 0.92), rgba(139, 121, 173, 0.92));
+  box-shadow: 0 3px 10px rgba(139, 121, 173, 0.28), inset 0 1px 1px rgba(255, 255, 255, 0.48);
+}
+
+/* 一体式液态分段控件 */
+.glass-segmented {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(120, 126, 150, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.glass-seg-btn {
+  min-width: 36px;
+  height: 22px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(58, 62, 82, 0.72);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.glass-seg-btn:hover:not(.on) {
+  color: rgba(28, 30, 44, 0.92);
+}
+
+.glass-seg-btn.on {
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--glass-accent);
+  box-shadow:
+    0 1px 4px rgba(31, 38, 68, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+/* 底部极简关于栏：随上方分组自然从上往下排布 */
+.glass-about-bar {
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  border-top-color: rgba(255, 255, 255, 0.92);
+  border-left-color: rgba(255, 255, 255, 0.85);
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.48) 0%,
+    rgba(255, 255, 255, 0.26) 100%
+  );
+  backdrop-filter: blur(24px) saturate(190%);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  box-shadow:
+    0 6px 20px rgba(45, 40, 90, 0.06),
+    inset 0 1px 1px rgba(255, 255, 255, 0.92),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.glass-about-bar:hover {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.64) 0%,
+    rgba(255, 255, 255, 0.4) 100%
+  );
+  transform: translateY(-0.5px);
+}
+
+.glass-about-bar:active {
+  transform: scale(0.99);
+}
+
+.glass-about-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.glass-about-icon {
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 10px;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--glass-accent-grad);
   color: #fff;
-  background: var(--surface-accent-grad);
-  box-shadow: var(--surface-accent-glow);
-}
-.about-card .row-text {
-  flex: 1;
-  min-width: 0;
-}
-.author-line {
-  color: var(--surface-accent);
-  font-weight: 600;
-  margin-top: 2px;
-}
-.about-link {
   flex-shrink: 0;
+  box-shadow: 0 2px 6px var(--glass-accent-glow);
+}
+
+.glass-about-name {
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(34, 36, 52, 0.85);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.glass-about-link {
   font-size: 11px;
   font-weight: 600;
-  color: var(--surface-accent);
-  white-space: nowrap;
+  color: var(--glass-accent);
+  flex-shrink: 0;
+}
+</style>
+
+<style>
+/* 经典主题适配：切换至 classic 时还原实色 3D 斜切风格 */
+html[data-theme="classic"] .fb-settings-panel {
+  background: linear-gradient(180deg, #f0f0f4 0%, #e4e4ea 100%);
+}
+html[data-theme="classic"] .fb-settings-panel .glass-card {
+  background: var(--surface-grad);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-color: rgba(255, 255, 255, 0.7);
+  border-top-color: rgba(255, 255, 255, 0.9);
+  border-left-color: rgba(255, 255, 255, 0.85);
+  border-right-color: rgba(200, 200, 210, 0.4);
+  border-bottom-color: rgba(190, 190, 200, 0.5);
+  box-shadow: var(--bevel-shadow);
+}
+html[data-theme="classic"] .fb-settings-panel .glass-about-bar {
+  background: var(--surface-grad);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-color: rgba(255, 255, 255, 0.7);
+  box-shadow: var(--bevel-shadow);
+}
+html[data-theme="classic"] .fb-settings-panel .glass-pill-btn,
+html[data-theme="classic"] .fb-settings-panel .glass-chip:not(.on) {
+  background: var(--surface-grad);
+  box-shadow: var(--bevel-shadow);
 }
 </style>

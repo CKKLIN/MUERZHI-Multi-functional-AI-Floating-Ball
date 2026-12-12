@@ -655,3 +655,39 @@ onUnmounted(() => {
 .fade-enter-active, .fade-leave-active { transition: opacity 0.2s; }
 .fade-enter-from, .fade-leave-to { opacity: 0; }
 </style>
+
+<style>
+/* 液态磨砂玻璃主题 */
+html[data-theme="glass"] .todo-app {
+  background: transparent !important;
+}
+html[data-theme="glass"] .todo-app .segmented {
+  background: rgba(120, 126, 150, 0.14);
+  border-color: rgba(255, 255, 255, 0.58);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+html[data-theme="glass"] .todo-app .seg-indicator,
+html[data-theme="glass"] .todo-app .back-btn,
+html[data-theme="glass"] .todo-app .copy-btn,
+html[data-theme="glass"] .todo-app .del-btn,
+html[data-theme="glass"] .todo-app .empty-add,
+html[data-theme="glass"] .todo-app .menu {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.64) 0%, rgba(255, 255, 255, 0.36) 100%);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border-color: rgba(255, 255, 255, 0.8);
+  box-shadow:
+    0 6px 20px rgba(45, 40, 90, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+html[data-theme="glass"] .todo-app .card {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.54) 0%, rgba(255, 255, 255, 0.3) 100%);
+  backdrop-filter: blur(24px) saturate(190%);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    0 6px 20px rgba(45, 40, 90, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+</style>

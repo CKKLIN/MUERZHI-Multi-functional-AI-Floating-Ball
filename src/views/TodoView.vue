@@ -5,7 +5,7 @@ import TodoApp from '../components/TodoApp.vue'
 </script>
 
 <template>
-  <Layout>
+  <Layout accent="todo">
     <div class="todo-view">
       <TodoApp />
     </div>
@@ -27,6 +27,9 @@ import TodoApp from '../components/TodoApp.vue'
 <!-- 待办窗口整体配色：温暖中性灰底、莫兰迪烟波蓝点缀。
      这是独立 BrowserWindow，覆盖 :root 只影响本窗口（含 Layout 标题栏），不影响其余应用窗口。 -->
 <style>
+html[data-theme="glass"] .todo-view {
+  background: transparent !important;
+}
 :root {
   --bg-primary: #f5f5f7;       /* 暖灰 */
   --bg-secondary: #efeff1;

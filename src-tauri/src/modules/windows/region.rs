@@ -18,9 +18,9 @@ pub const TOOLBAR_HEIGHT: f64 = 44.0;
 /// （实测待机裁 23px/侧、录制态 42px/侧，连关闭按钮都在窗外），肉眼就是「岛被切了」。
 /// 现在：宽 326 = 最宽状态（待机，麦克风/摄像头按钮都在）302 + 左右各 12 放光晕；
 /// 高 72 = 胶囊 44 + 上 12 / 下 16（向上是录制态那圈红光、向下是投影，实测下端要 16 才能把投影尾端放完）。
-const ISLAND_W_LOGICAL: f64 = 396.0;
-const ISLAND_H_LOGICAL: f64 = 72.0;
-const BORDER_PAD: f64 = 5.0;
+const ISLAND_W_LOGICAL: f64 = 360.0;
+const ISLAND_H_LOGICAL: f64 = 52.0;
+const BORDER_PAD: f64 = 2.0;
 const CAMERA_W: f64 = 200.0;
 const CAMERA_H: f64 = 150.0;
 const CAMERA_PAD: f64 = 12.0;
@@ -707,24 +707,24 @@ fn show_toolbar_for_region(
     let m = monitor_area_at(app, region.x, region.y).unwrap_or_else(|| primary_area(app));
     let scale = monitor_scale_at(app, region.x, region.y);
     let tb_visible_h = ((TOOLBAR_HEIGHT * scale).round() as i32).max(1);
-    let wing = ((6.0 * scale).round() as i32).max(1);
-    // 工具条最小可用宽度：装下「设备组+计时器+主操作+关闭」。
-    // 设备开关组（麦克风/摄像头）任何宽度都不再隐藏（用户要求录制中保留），
-    // 最小宽度必须覆盖它：64(设备组) + 11(分隔线) + 44(计时器) + 34(主操作)
-    // + 34(关闭) + 间距/内边距 ~50 ≈ 240。选区比它还窄时工具条比选区宽、
-    // 相对选区**居中**，左右对称地探出红框一点 —— 比按钮被裁/被藏可接受得多。
-    // 240 是 CSS 逻辑像素，按该屏 scale 转物理，100%/150% 屏上观感一致。
+    // 左右外扩与红框 BORDER_PAD 一致，使工具栏左右边线与红框外沿精确对齐；
+    // 仅当选区比最小可用宽度更窄时，居中略宽于红框以保证按钮不被裁剪。
+    let pad = BORDER_PAD.round() as i32;
     const TB_MIN_W_CSS: i32 = 240;
     let tb_min_w = ((TB_MIN_W_CSS as f64 * scale).round() as i32).max(1);
-    let want_w = region.width + wing * 2;
+    let want_w = region.width + pad * 2;
     let tb_w = want_w.max(tb_min_w);
-    // 宽度超出选区时按居中算 x（左右各溢出 (tb_w - region.width) / 2）
-    let tb_x = region.x - (tb_w - region.width) / 2;
-    let (tb_x, tb_y) = if region.y - tb_visible_h >= m.y {
-        // 常规：上方外部，底边与红框顶边齐平
-        (tb_x, region.y - tb_visible_h)
+    let tb_x = if want_w >= tb_min_w {
+        region.x - pad
     } else {
-        // 顶上放不下（选区贴屏幕上沿）：压进选区内部顶端，至少保证可见可用
+        region.x - (tb_w - region.width) / 2
+    };
+    let top_edge = region.y - pad;
+    let (tb_x, tb_y) = if top_edge - tb_visible_h >= m.y {
+        // 常规：上方外部，工具栏底边与红框外顶边齐平
+        (tb_x, top_edge - tb_visible_h)
+    } else {
+        // 顶上放不下（选区贴屏幕上沿）：压进选区内部顶端
         (tb_x, region.y)
     };
 

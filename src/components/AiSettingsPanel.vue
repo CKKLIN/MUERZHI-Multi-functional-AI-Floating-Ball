@@ -846,5 +846,19 @@ onUnmounted(() => {
   color: var(--text-secondary);
   white-space: nowrap;
 }
+</style>
 
+<style>
+/* 液态磨砂玻璃主题 */
+html[data-theme="glass"] .ai-settings-panel .status-card,
+html[data-theme="glass"] .ai-settings-panel .hook-btn,
+html[data-theme="glass"] .ai-settings-panel .expire-input input {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.54) 0%, rgba(255, 255, 255, 0.3) 100%);
+  backdrop-filter: blur(24px) saturate(190%);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  border-color: rgba(255, 255, 255, 0.78);
+  box-shadow:
+    0 6px 20px rgba(45, 40, 90, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
 </style>

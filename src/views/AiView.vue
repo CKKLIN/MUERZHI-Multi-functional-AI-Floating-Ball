@@ -6,7 +6,7 @@ import AiSettingsPanel from '../components/AiSettingsPanel.vue'
 </script>
 
 <template>
-  <Layout>
+  <Layout accent="ai">
     <div class="ai-view">
       <AiSettingsPanel />
     </div>
@@ -22,5 +22,11 @@ import AiSettingsPanel from '../components/AiSettingsPanel.vue'
   flex-direction: column;
   overflow: hidden;
   background: var(--bg-surface, #eaeaec);
+}
+</style>
+
+<style>
+html[data-theme="glass"] .ai-view {
+  background: transparent !important;
 }
 </style>

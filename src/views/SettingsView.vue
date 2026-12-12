@@ -3,10 +3,11 @@
 <script setup lang="ts">
 import Layout from '../components/Layout.vue'
 import FloatingBallSettingsPanel from '../components/FloatingBallSettingsPanel.vue'
+import { t } from '../stores/i18n'
 </script>
 
 <template>
-  <Layout>
+  <Layout :title="t('settings.title')" accent="settings">
     <div class="settings-view">
       <FloatingBallSettingsPanel />
     </div>
@@ -21,6 +22,6 @@ import FloatingBallSettingsPanel from '../components/FloatingBallSettingsPanel.v
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--bg-surface, #eaeaec);
+  background: transparent;
 }
 </style>

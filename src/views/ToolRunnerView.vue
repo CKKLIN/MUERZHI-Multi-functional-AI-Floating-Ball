@@ -131,6 +131,70 @@ const handleWindowFocus = async () => {
   }
 }
 
+function isKnownToolIframeWindow(win: MessageEventSource | null): win is Window {
+  if (!win) return false
+  for (const tab of tabs.value) {
+    if (tab.isBuiltin) continue
+    const iframe = document.getElementById(`iframe-${tab.id}`) as HTMLIFrameElement | null
+    if (iframe && iframe.contentWindow === win) {
+      return true
+    }
+  }
+  return false
+}
+
+const handleIframeMessage = async (event: MessageEvent) => {
+  const data = event.data
+  if (!data || typeof data !== 'object' || typeof data.type !== 'string') return
+  if (!data.type.startsWith('muerzhi-tool-')) return
+  if (!isKnownToolIframeWindow(event.source)) return
+
+  const targetWin = event.source
+  const targetOrigin = event.origin && event.origin !== 'null' ? event.origin : '*'
+  const requestId = data.requestId
+
+  if (data.type === 'muerzhi-tool-ping') {
+    targetWin.postMessage(
+      { type: 'muerzhi-tool-pong', requestId, capabilities: ['pick-file', 'write-file'] },
+      targetOrigin
+    )
+    return
+  }
+
+  if (data.type === 'muerzhi-tool-pick-file') {
+    try {
+      const file = await window.muerzhiAPI.pickToolLocalFile(
+        Array.isArray(data.extensions) ? data.extensions : undefined
+      )
+      targetWin.postMessage(
+        { type: 'muerzhi-tool-pick-file-result', requestId, ok: true, file },
+        targetOrigin
+      )
+    } catch (e: any) {
+      targetWin.postMessage(
+        { type: 'muerzhi-tool-pick-file-result', requestId, ok: false, error: e?.message || String(e) },
+        targetOrigin
+      )
+    }
+    return
+  }
+
+  if (data.type === 'muerzhi-tool-write-file') {
+    try {
+      await window.muerzhiAPI.writeToolLocalFile(String(data.path || ''), String(data.content ?? ''))
+      targetWin.postMessage(
+        { type: 'muerzhi-tool-write-file-result', requestId, ok: true },
+        targetOrigin
+      )
+    } catch (e: any) {
+      targetWin.postMessage(
+        { type: 'muerzhi-tool-write-file-result', requestId, ok: false, error: e?.message || String(e) },
+        targetOrigin
+      )
+    }
+  }
+}
+
 onMounted(async () => {
   // 1. 注册新打开标签的全局事件监听
   if (window.muerzhiAPI?.onOpenToolTab) {
@@ -143,6 +207,7 @@ onMounted(async () => {
 
   // 2. 窗口重获焦点时检测是否有新工具请求打开
   window.addEventListener('focus', handleWindowFocus)
+  window.addEventListener('message', handleIframeMessage)
 
   // 3. 检查是否有首次启动传来的待打开工具
   try {
@@ -161,11 +226,12 @@ onUnmounted(() => {
     removeListener = null
   }
   window.removeEventListener('focus', handleWindowFocus)
+  window.removeEventListener('message', handleIframeMessage)
 })
 </script>
 
 <template>
-  <Layout title="小工具">
+  <Layout title="小工具" accent="tools">
     <!-- 顶栏中部：多标签切换栏 -->
     <template #center>
       <div class="tabs-scroll-area" data-tauri-drag-region style="-webkit-app-region: drag">

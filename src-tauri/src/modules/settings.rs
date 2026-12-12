@@ -149,9 +149,15 @@ pub struct BallSettings {
     pub always_on_top: bool,
     pub open_at_login: bool,
     pub locale: String, // "zh" | "en"
+    #[serde(default = "default_theme")]
+    pub theme: String, // "glass" | "classic"
     #[serde(default = "default_snap_gutter")]
     pub snap_gutter: f64,
     pub menu_items: HashMap<String, bool>,
+}
+
+fn default_theme() -> String {
+    "glass".into()
 }
 
 fn default_snap_gutter() -> f64 {
@@ -166,6 +172,7 @@ impl Default for BallSettings {
             always_on_top: true,
             open_at_login: false,
             locale: "zh".into(),
+            theme: default_theme(),
             snap_gutter: default_snap_gutter(),
             menu_items,
         }
@@ -229,6 +236,11 @@ impl BallSettings {
         }
         if let Some(v) = map.get("locale").and_then(|v| v.as_str()) {
             next.locale = v.to_string();
+        }
+        if let Some(v) = map.get("theme").and_then(|v| v.as_str()) {
+            if v == "glass" || v == "classic" {
+                next.theme = v.to_string();
+            }
         }
         if let Some(v) = map.get("snapGutter").and_then(|v| v.as_f64()) {
             // 对齐 Electron 校验：0-80

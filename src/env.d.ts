@@ -26,12 +26,14 @@ export interface CaptureSource {
 
 export type BallMenuKey = 'record' | 'ai' | 'todo' | 'tools' | 'settings'
 export type AppLocale = 'zh' | 'en'
+export type AppTheme = 'glass' | 'classic'
 
 export interface FloatingBallSettings {
   visible: boolean
   alwaysOnTop: boolean
   openAtLogin: boolean
   locale: AppLocale
+  theme?: AppTheme
   snapGutter: number
   menuItems: Record<BallMenuKey, boolean>
 }
@@ -276,6 +278,7 @@ export interface MuerzhiAPI {
   resetFloatingBallPosition: () => Promise<void>
   getAppI18n: () => Promise<{ locale: AppLocale; messages: Record<string, string> }>
   onAppLocaleChanged: (callback: (data: { locale: AppLocale }) => void) => () => void
+  onAppThemeChanged: (callback: (data: { theme: AppTheme }) => void) => () => void
   showAiIsland: () => Promise<void>
   hideAiIsland: () => Promise<void>
   getAiIslandSettings: () => Promise<AiIslandSettings>
@@ -307,6 +310,8 @@ export interface MuerzhiAPI {
   createDemoCustomTool: () => Promise<CustomToolItem>
   openCustomTool: (relativePath: string) => Promise<void>
   readCustomToolContent: (relativePath: string) => Promise<string>
+  pickToolLocalFile: (extensions?: string[]) => Promise<{ path: string; name: string; isBinary: boolean; content: string } | null>
+  writeToolLocalFile: (path: string, content: string) => Promise<void>
   getInitialToolTab: () => Promise<CustomToolItem | null>
   onOpenToolTab: (cb: (tool: CustomToolItem) => void) => () => void
   showToolsWindow: () => Promise<void>

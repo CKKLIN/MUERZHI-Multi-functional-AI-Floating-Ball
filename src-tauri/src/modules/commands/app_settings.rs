@@ -27,8 +27,9 @@ pub async fn set_floating_ball_settings(app: AppHandle, patch: Value) -> Value {
     let always_on_top_changed = patch.get("alwaysOnTop").is_some();
     let menu_items_changed = patch.get("menuItems").is_some();
     let locale_changed = patch.get("locale").is_some();
+    let theme_changed = patch.get("theme").is_some();
     let open_at_login_changed = patch.get("openAtLogin").is_some();
-    log::info!("set_floating_ball_settings: {patch}（openAtLogin={open_at_login_changed}, locale={locale_changed}, visible={visible_changed}）");
+    log::info!("set_floating_ball_settings: {patch}（openAtLogin={open_at_login_changed}, locale={locale_changed}, theme={theme_changed}, visible={visible_changed}）");
 
     let next = current.merged_with(&patch);
     if let Err(e) = next.save(&app) {
@@ -45,6 +46,9 @@ pub async fn set_floating_ball_settings(app: AppHandle, patch: Value) -> Value {
         I18n::global().set_locale(locale);
         let _ = app.emit("app-locale-changed", json!({ "locale": next.locale }));
         crate::update_tray_menu(&app);
+    }
+    if theme_changed {
+        let _ = app.emit("app-theme-changed", json!({ "theme": next.theme }));
     }
     if visible_changed {
         if next.visible {

@@ -258,3 +258,64 @@ async function handleApplyUpdate() {
   cursor: not-allowed;
 }
 </style>
+
+<style>
+/* 液态磨砂玻璃主题 */
+html[data-theme="glass"] .about-view {
+  position: relative;
+  border-radius: 14px;
+  clip-path: inset(0 round 14px);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  background: linear-gradient(155deg, #fbf4ec 0%, #f6ebdf 50%, #faf2e9 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.95),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.45);
+}
+html[data-theme="glass"] .about-view::before,
+html[data-theme="glass"] .about-view::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 0;
+  filter: blur(26px);
+}
+html[data-theme="glass"] .about-view::before {
+  width: 200px;
+  height: 200px;
+  top: 20px;
+  left: -35px;
+  background: radial-gradient(circle, rgba(223, 142, 66, 0.36) 0%, transparent 70%);
+}
+html[data-theme="glass"] .about-view::after {
+  width: 220px;
+  height: 220px;
+  bottom: -30px;
+  right: -30px;
+  background: radial-gradient(circle, rgba(240, 172, 105, 0.34) 0%, transparent 70%);
+}
+html[data-theme="glass"] .about-view .titlebar {
+  position: relative;
+  z-index: 1;
+  background: rgba(255, 255, 255, 0.3);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.48);
+}
+html[data-theme="glass"] .about-view .about-body {
+  position: relative;
+  z-index: 1;
+}
+html[data-theme="glass"] .about-view .repo-btn {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0.32) 100%);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    0 6px 20px rgba(45, 40, 90, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+html[data-theme="glass"] .about-view .repo-btn:hover:not(:disabled) {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.8) 0%, rgba(255, 255, 255, 0.5) 100%);
+}
+</style>

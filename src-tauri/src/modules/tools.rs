@@ -1,12 +1,14 @@
 // 自定义工具模块：扫描特定目录（custom-tools）下的 HTML 文件，每一个 HTML 即为一个独立工具
 // 支持自适应读取 <title>、<meta> 元数据，并通过 custom-tool:// 自定义协议加载运行在独立原生窗口中。
 
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 use tauri::http::{Request, Response, StatusCode};
 use tauri::{AppHandle, Manager};
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 /// 自定义工具元信息
@@ -889,6 +891,116 @@ const DEMO_CLOCK_HTML: &str = r#"<!DOCTYPE html>
 </body>
 </html>
 "#;
+
+/// 自定义工具本地选择的文件信息
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickedToolFile {
+    pub path: String,
+    pub name: String,
+    pub is_binary: bool,
+    pub content: String,
+}
+
+/// 通过系统原生文件选择对话框选择本地文件并读取内容（用于突破跨域 iframe 的 File System Access 限制）
+#[tauri::command]
+pub async fn pick_tool_local_file(
+    app: AppHandle,
+    extensions: Option<Vec<String>>,
+) -> Result<Option<PickedToolFile>, String> {
+    let exts: Vec<String> = extensions
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| {
+            vec![
+                "html".to_string(),
+                "htm".to_string(),
+                "png".to_string(),
+                "jpg".to_string(),
+                "jpeg".to_string(),
+                "gif".to_string(),
+                "webp".to_string(),
+            ]
+        });
+
+    let picked = tokio::task::spawn_blocking(move || {
+        let ext_refs: Vec<&str> = exts.iter().map(|s| s.as_str()).collect();
+        app.dialog()
+            .file()
+            .add_filter("支持的文件", &ext_refs)
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+
+    let path_buf = file_path
+        .into_path()
+        .map_err(|e| format!("解析文件路径失败: {e}"))?;
+    let path_str = path_buf.to_string_lossy().to_string();
+    let name = path_buf
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "file".to_string());
+
+    let ext = path_buf
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    let is_image = matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp");
+    if is_image {
+        let bytes = tokio::task::spawn_blocking(move || fs::read(&path_buf))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("读取图片失败: {e}"))?;
+        let mime = tool_mime_of(Path::new(&name));
+        let b64 = STANDARD.encode(bytes);
+        Ok(Some(PickedToolFile {
+            path: path_str,
+            name,
+            is_binary: true,
+            content: format!("data:{mime};base64,{b64}"),
+        }))
+    } else {
+        let text = tokio::task::spawn_blocking(move || fs::read_to_string(&path_buf))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("读取文本文件失败: {e}"))?;
+        Ok(Some(PickedToolFile {
+            path: path_str,
+            name,
+            is_binary: false,
+            content: text,
+        }))
+    }
+}
+
+/// 将自定义工具编辑后的内容直接覆盖写回原本地文件
+#[tauri::command]
+pub async fn write_tool_local_file(path: String, content: String) -> Result<(), String> {
+    let trimmed = path.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("文件路径不能为空".to_string());
+    }
+    tokio::task::spawn_blocking(move || {
+        let target = PathBuf::from(&trimmed);
+        if target.exists() && !target.is_file() {
+            return Err("目标路径不是有效文件".to_string());
+        }
+        if let Some(parent) = target.parent() {
+            if !parent.exists() {
+                return Err("目标目录不存在".to_string());
+            }
+        }
+        fs::write(&target, content.as_bytes()).map_err(|e| format!("写入文件失败: {e}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
 
 #[cfg(test)]
 mod tests {

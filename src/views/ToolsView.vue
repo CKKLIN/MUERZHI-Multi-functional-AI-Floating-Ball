@@ -5,7 +5,7 @@ import ToolsApp from '../components/ToolsApp.vue'
 </script>
 
 <template>
-  <Layout>
+  <Layout accent="tools">
     <div class="tools-view">
       <ToolsApp />
     </div>
@@ -26,6 +26,9 @@ import ToolsApp from '../components/ToolsApp.vue'
 
 <!-- 自定义工具箱整体配色：温暖莫兰迪落日暖木色调 -->
 <style>
+html[data-theme="glass"] .tools-view {
+  background: transparent !important;
+}
 :root {
   --bg-primary: #f5f5f7;
   --bg-secondary: #efeff1;

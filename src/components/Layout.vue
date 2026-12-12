@@ -1,15 +1,25 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
+import { LogicalPosition, LogicalSize } from '@tauri-apps/api/dpi'
 import { t } from '../stores/i18n'
+import { getTheme } from '../stores/theme'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     title?: string
+    glass?: boolean
+    accent?: 'record' | 'ai' | 'todo' | 'tools' | 'settings'
   }>(),
   {
     title: 'MUERZHI',
+    glass: undefined,
+    accent: 'record',
   }
+)
+
+const isGlass = computed(() =>
+  props.glass !== undefined ? props.glass : getTheme() === 'glass'
 )
 
 const isMaximized = ref(false)
@@ -31,6 +41,105 @@ function onTitlebarMouseDown(e: MouseEvent) {
   window.muerzhiAPI?.startDragging?.()
 }
 
+type ResizeDir = 'North' | 'South' | 'East' | 'West' | 'NorthEast' | 'NorthWest' | 'SouthEast' | 'SouthWest'
+
+const MIN_WIN_W = 320
+const MIN_WIN_H = 260
+let cleanupResize: (() => void) | null = null
+
+async function startResize(dir: ResizeDir, e: MouseEvent) {
+  if (e.button !== 0 || isMaximized.value || !appWindow) return
+  if (cleanupResize) cleanupResize()
+
+  try {
+    const [scale, physPos, physSize] = await Promise.all([
+      appWindow.scaleFactor(),
+      appWindow.outerPosition(),
+      appWindow.outerSize(),
+    ])
+    const startPos = physPos.toLogical(scale)
+    const startSize = physSize.toLogical(scale)
+    const startX = e.screenX
+    const startY = e.screenY
+
+    const hasN = dir.includes('North')
+    const hasS = dir.includes('South')
+    const hasW = dir.includes('West')
+    const hasE = dir.includes('East')
+
+    let rafId = 0
+    let latestEv: MouseEvent | null = null
+    let applying = false
+
+    const applyFrame = async () => {
+      rafId = 0
+      if (!latestEv || !appWindow || applying) return
+      const ev = latestEv
+      applying = true
+      try {
+        const dx = ev.screenX - startX
+        const dy = ev.screenY - startY
+
+        let nextX = startPos.x
+        let nextY = startPos.y
+        let nextW = startSize.width
+        let nextH = startSize.height
+
+        if (hasE) {
+          nextW = Math.max(MIN_WIN_W, Math.round(startSize.width + dx))
+        }
+        if (hasS) {
+          nextH = Math.max(MIN_WIN_H, Math.round(startSize.height + dy))
+        }
+        if (hasW) {
+          const w = Math.max(MIN_WIN_W, Math.round(startSize.width - dx))
+          nextX = Math.round(startPos.x + (startSize.width - w))
+          nextW = w
+        }
+        if (hasN) {
+          const h = Math.max(MIN_WIN_H, Math.round(startSize.height - dy))
+          nextY = Math.round(startPos.y + (startSize.height - h))
+          nextH = h
+        }
+
+        if (hasW || hasN) {
+          await appWindow.setPosition(new LogicalPosition(nextX, nextY))
+        }
+        await appWindow.setSize(new LogicalSize(nextW, nextH))
+      } catch {
+        // 忽略拖拽过程中的瞬时 IPC 错误
+      } finally {
+        applying = false
+      }
+    }
+
+    const onMove = (ev: MouseEvent) => {
+      latestEv = ev
+      if (!rafId) {
+        rafId = requestAnimationFrame(applyFrame)
+      }
+    }
+
+    const stop = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId)
+        rafId = 0
+      }
+      window.removeEventListener('mousemove', onMove, true)
+      window.removeEventListener('mouseup', stop, true)
+      window.removeEventListener('blur', stop)
+      cleanupResize = null
+    }
+
+    cleanupResize = stop
+    window.addEventListener('mousemove', onMove, true)
+    window.addEventListener('mouseup', stop, true)
+    window.addEventListener('blur', stop)
+  } catch {
+    // 非桌面环境或不可缩放时静默跳过
+  }
+}
+
 async function updateMaximizedState() {
   try {
     if (appWindow) {
@@ -48,13 +157,14 @@ onMounted(async () => {
     })
     onUnmounted(() => {
       unlisten()
+      if (cleanupResize) cleanupResize()
     })
   } catch {}
 })
 </script>
 
 <template>
-  <div class="layout" :class="{ 'is-maximized': isMaximized }">
+  <div class="layout" :class="[{ 'is-maximized': isMaximized, 'is-glass': isGlass }, `accent-${accent}`]">
     <div
       class="titlebar"
       style="-webkit-app-region: drag"
@@ -88,17 +198,30 @@ onMounted(async () => {
     <div class="layout-body layout-content">
       <slot />
     </div>
+    <!-- 边缘缩放热区：替代 Win32 WS_THICKFRAME，避免系统在顶部画 1px 直线边框 -->
+    <template v-if="!isMaximized">
+      <div class="resize-edge resize-n" @mousedown.stop="startResize('North', $event)" />
+      <div class="resize-edge resize-s" @mousedown.stop="startResize('South', $event)" />
+      <div class="resize-edge resize-w" @mousedown.stop="startResize('West', $event)" />
+      <div class="resize-edge resize-e" @mousedown.stop="startResize('East', $event)" />
+      <div class="resize-corner resize-nw" @mousedown.stop="startResize('NorthWest', $event)" />
+      <div class="resize-corner resize-ne" @mousedown.stop="startResize('NorthEast', $event)" />
+      <div class="resize-corner resize-sw" @mousedown.stop="startResize('SouthWest', $event)" />
+      <div class="resize-corner resize-se" @mousedown.stop="startResize('SouthEast', $event)" />
+    </template>
   </div>
 </template>
 
 <style scoped>
 .layout {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
   width: 100%;
   overflow: hidden;
   border-radius: 12px;
+  clip-path: inset(0 round 12px);
   border: 1px solid var(--border);
   box-sizing: border-box;
   background: var(--bg-primary);
@@ -108,8 +231,136 @@ onMounted(async () => {
 
 .layout.is-maximized {
   border-radius: 0;
+  clip-path: none;
   border: none;
   box-shadow: none;
+}
+
+/* 液态磨砂玻璃窗口模式：背景与光斑跟随各窗口专属 --glass-* 主题色 */
+.layout.is-glass {
+  position: relative;
+  border-radius: 14px;
+  clip-path: inset(0 round 14px);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  background: var(--glass-canvas-bg, linear-gradient(155deg, #eef1f9 0%, #e5e8f4 50%, #ece7f6 100%));
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.95),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.45);
+}
+
+/* 底层液态光斑：穿过上方磨砂玻璃卡片形成朦胧折射质感 */
+.layout.is-glass::before,
+.layout.is-glass::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 0;
+  filter: blur(30px);
+}
+
+.layout.is-glass::before {
+  width: 62%;
+  height: 62%;
+  min-width: 240px;
+  min-height: 240px;
+  top: 12px;
+  left: -10%;
+  background: var(--glass-orb-1, radial-gradient(circle, rgba(147, 112, 240, 0.42) 0%, transparent 70%));
+}
+
+.layout.is-glass::after {
+  width: 66%;
+  height: 66%;
+  min-width: 260px;
+  min-height: 260px;
+  bottom: -10%;
+  right: -10%;
+  background: var(--glass-orb-2, radial-gradient(circle, rgba(86, 178, 248, 0.38) 0%, transparent 70%));
+}
+
+/* 录屏窗口：珊瑚粉 */
+.layout.is-glass.accent-record {
+  --glass-canvas-bg: linear-gradient(155deg, #faf0f3 0%, #f5e6eb 50%, #f9edf1 100%);
+  --glass-orb-1: radial-gradient(circle, rgba(223, 100, 120, 0.38) 0%, rgba(242, 136, 153, 0.14) 58%, transparent 100%);
+  --glass-orb-2: radial-gradient(circle, rgba(242, 136, 153, 0.36) 0%, rgba(251, 182, 196, 0.14) 58%, transparent 100%);
+}
+
+/* AI 窗口：薄荷翡翠 */
+.layout.is-glass.accent-ai {
+  --glass-canvas-bg: linear-gradient(155deg, #eef8f5 0%, #e3f2ed 50%, #ecf6f3 100%);
+  --glass-orb-1: radial-gradient(circle, rgba(47, 166, 140, 0.36) 0%, rgba(84, 196, 172, 0.14) 58%, transparent 100%);
+  --glass-orb-2: radial-gradient(circle, rgba(84, 196, 172, 0.36) 0%, rgba(110, 222, 200, 0.14) 58%, transparent 100%);
+}
+
+/* 待办窗口：矢车菊蓝 */
+.layout.is-glass.accent-todo {
+  --glass-canvas-bg: linear-gradient(155deg, #eef2fc 0%, #e4eaf8 50%, #edf1fb 100%);
+  --glass-orb-1: radial-gradient(circle, rgba(86, 124, 224, 0.36) 0%, rgba(123, 155, 240, 0.14) 58%, transparent 100%);
+  --glass-orb-2: radial-gradient(circle, rgba(123, 155, 240, 0.36) 0%, rgba(147, 197, 253, 0.14) 58%, transparent 100%);
+}
+
+/* 工具箱窗口：蜜杏暖橙 */
+.layout.is-glass.accent-tools {
+  --glass-canvas-bg: linear-gradient(155deg, #fdf1e4 0%, #f7e1cb 50%, #fcecdf 100%);
+  --glass-orb-1: radial-gradient(circle, rgba(242, 138, 48, 0.48) 0%, rgba(247, 168, 92, 0.2) 55%, transparent 100%);
+  --glass-orb-2: radial-gradient(circle, rgba(246, 128, 108, 0.42) 0%, rgba(251, 186, 120, 0.18) 55%, transparent 100%);
+}
+
+/* 设置窗口：薰衣草紫 */
+.layout.is-glass.accent-settings {
+  --glass-canvas-bg: linear-gradient(155deg, #f3f0fa 0%, #eae5f5 50%, #f1edf9 100%);
+  --glass-orb-1: radial-gradient(circle, rgba(139, 121, 173, 0.4) 0%, rgba(170, 153, 201, 0.14) 58%, transparent 100%);
+  --glass-orb-2: radial-gradient(circle, rgba(170, 153, 201, 0.36) 0%, rgba(196, 181, 253, 0.14) 58%, transparent 100%);
+}
+
+.layout.is-glass.is-maximized {
+  border-radius: 0;
+  clip-path: none;
+  border: none;
+}
+
+.layout.is-glass .titlebar {
+  height: 36px;
+  background: rgba(255, 255, 255, 0.32);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.48);
+  padding: 0 6px 0 14px;
+}
+
+.layout.is-glass .titlebar-logo {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+}
+
+.layout.is-glass .titlebar-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  color: rgba(30, 32, 48, 0.85);
+}
+
+.layout.is-glass .titlebar-btn {
+  width: 28px;
+  height: 26px;
+  border-radius: 7px;
+  color: rgba(45, 48, 68, 0.65);
+  transition: background 0.18s ease, color 0.18s ease, transform 0.15s ease;
+}
+
+.layout.is-glass .titlebar-btn:hover {
+  background: rgba(255, 255, 255, 0.55);
+  color: rgba(24, 26, 40, 0.95);
+}
+
+.layout.is-glass .titlebar-btn.close:hover {
+  background: rgba(235, 87, 107, 0.85);
+  color: #fff;
+}
+
+.layout.is-glass .layout-body {
+  position: relative;
+  z-index: 1;
 }
 
 .titlebar {
@@ -203,4 +454,19 @@ onMounted(async () => {
   flex-direction: column;
   overflow: hidden;
 }
+
+.resize-edge,
+.resize-corner {
+  position: absolute;
+  z-index: 999;
+  -webkit-app-region: no-drag;
+}
+.resize-n { top: 0; left: 8px; right: 8px; height: 4px; cursor: n-resize; }
+.resize-s { bottom: 0; left: 8px; right: 8px; height: 4px; cursor: s-resize; }
+.resize-w { left: 0; top: 8px; bottom: 8px; width: 4px; cursor: w-resize; }
+.resize-e { right: 0; top: 8px; bottom: 8px; width: 4px; cursor: e-resize; }
+.resize-nw { top: 0; left: 0; width: 8px; height: 8px; cursor: nw-resize; }
+.resize-ne { top: 0; right: 0; width: 8px; height: 8px; cursor: ne-resize; }
+.resize-sw { bottom: 0; left: 0; width: 8px; height: 8px; cursor: sw-resize; }
+.resize-se { bottom: 0; right: 0; width: 8px; height: 8px; cursor: se-resize; }
 </style>
