@@ -1,6 +1,6 @@
 [package]
 name = "muerzhi"
-version = "2.3.3"
+version = "2.3.4"
 description = "MUERZHI 万能 AI 悬浮球 — Tauri 后端"
 authors = ["muerzhi"]
 edition = "2021"

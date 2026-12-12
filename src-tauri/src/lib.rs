@@ -313,10 +313,14 @@ pub fn run() {
             });
 
             // 自动更新：启动后异步检测 GitHub Releases（主通道）+ Gitee API（兜底）
-            let update_handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                modules::updater::check_on_startup(update_handle).await;
-            });
+            // 开发调试态跳过自动更新，避免 npm run dev 时静默覆盖并重启开发会话
+            #[cfg(not(debug_assertions))]
+            {
+                let update_handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    modules::updater::check_on_startup(update_handle).await;
+                });
+            }
 
             Ok(())
         })

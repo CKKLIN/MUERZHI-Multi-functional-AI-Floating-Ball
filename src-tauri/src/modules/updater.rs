@@ -1,17 +1,39 @@
 // 自动更新模块（方案二：GitHub Releases 全自动更新为主 + Gitee API 检测兜底）
 //
 // 1. 启动后延迟 3 秒异步检查：先走 tauri-plugin-updater 请求 GitHub Releases 的 latest.json；
-//    若有新版，后台静默下载并校验 Ed25519 签名，就绪后弹窗询问用户立即安装并重启。
+//    若有新版，后台静默下载并校验 Ed25519 签名，就绪后直接安装并重启应用（不弹对话框询问）。
 // 2. 若 GitHub 请求超时/失败（例如国内网络受限），自动降级请求 Gitee 公开 API v5 获取最新 Release，
-//    比对版本号后弹窗引导用户打开 Gitee Releases 页面手动下载。
+//    比对版本号后记录日志（不弹对话框；用户可在「关于」页手动检查并前往 Gitee 下载）。
 // 3. 提供 check_for_updates / install_github_update 命令供前端「关于」页手动触发。
 
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tauri::AppHandle;
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::UpdaterExt;
+
+static UPDATING: AtomicBool = AtomicBool::new(false);
+
+struct UpdatingGuard;
+
+impl UpdatingGuard {
+    fn try_acquire() -> Option<Self> {
+        if UPDATING
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+        {
+            Some(Self)
+        } else {
+            None
+        }
+    }
+}
+
+impl Drop for UpdatingGuard {
+    fn drop(&mut self) {
+        UPDATING.store(false, Ordering::SeqCst);
+    }
+}
 
 const GITEE_LATEST_API: &str =
     "https://gitee.com/api/v5/repos/CKKLIN/MUERZHI-Multi-functional-AI-Floating-Ball/releases/latest";
@@ -83,83 +105,14 @@ async fn fetch_gitee_latest() -> Result<GiteeRelease, String> {
         .map_err(|e| format!("解析 Gitee Release 响应失败: {e}"))
 }
 
-fn prompt_github_install(app: &AppHandle, update: tauri_plugin_updater::Update, bytes: Vec<u8>) {
-    let current = env!("CARGO_PKG_VERSION");
-    let version = update.version.clone();
-    let mut msg = format!("发现新版本 v{version}（当前 v{current}），安装包已下载并校验完成。");
-    if let Some(body) = update.body.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        let preview: String = body.chars().take(240).collect();
-        msg.push_str("\n\n更新内容：\n");
-        msg.push_str(&preview);
-    }
-    msg.push_str("\n\n是否立即安装并重启应用？");
-
-    let app_handle = app.clone();
-    app.dialog()
-        .message(msg)
-        .title("MUERZHI 自动更新")
-        .kind(MessageDialogKind::Info)
-        .buttons(MessageDialogButtons::OkCancelCustom(
-            "立即更新".to_string(),
-            "稍后再说".to_string(),
-        ))
-        .show(move |confirmed| {
-            if !confirmed {
-                log::info!("用户暂缓安装更新 v{}", version);
-                return;
-            }
-            if let Err(e) = update.install(bytes) {
-                log::error!("安装更新 v{} 失败: {}", version, e);
-            } else {
-                log::info!("更新 v{} 安装完成，即将重启", version);
-                app_handle.restart();
-            }
-        });
-}
-
-fn prompt_gitee_download(app: &AppHandle, release: &GiteeRelease) {
-    let current = env!("CARGO_PKG_VERSION");
-    let ver = release.tag_name.trim().trim_start_matches(['v', 'V']);
-    let mut msg = format!("检测到新版本 v{ver}（当前 v{current}）。");
-    let title_or_body = release
-        .body
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-        .or(release.name.as_deref());
-    if let Some(text) = title_or_body.map(str::trim).filter(|s| !s.is_empty()) {
-        let preview: String = text.chars().take(240).collect();
-        msg.push_str("\n\n更新说明：\n");
-        msg.push_str(&preview);
-    }
-    msg.push_str("\n\n当前通过 Gitee 通道检测到更新，是否打开下载页面？");
-
-    let target_url = release
-        .html_url
-        .clone()
-        .filter(|u| !u.trim().is_empty())
-        .unwrap_or_else(|| GITEE_RELEASES_PAGE.to_string());
-    let app_handle = app.clone();
-
-    app.dialog()
-        .message(msg)
-        .title("发现新版本")
-        .kind(MessageDialogKind::Info)
-        .buttons(MessageDialogButtons::OkCancelCustom(
-            "前往下载".to_string(),
-            "暂不更新".to_string(),
-        ))
-        .show(move |confirmed| {
-            if confirmed {
-                if let Err(e) = app_handle.opener().open_url(&target_url, None::<&str>) {
-                    log::error!("打开 Gitee 下载页失败: {}", e);
-                }
-            }
-        });
-}
-
-/// 启动后异步检查更新：GitHub 全自动更新为主，失败时降级为 Gitee API 检测。
+/// 启动后异步检查更新：GitHub 全自动更新为主（下载校验后直接安装重启），失败时降级为 Gitee API 检测。
+#[cfg_attr(debug_assertions, allow(dead_code))]
 pub async fn check_on_startup(app: AppHandle) {
     tokio::time::sleep(Duration::from_secs(3)).await;
+    let Some(_guard) = UpdatingGuard::try_acquire() else {
+        log::info!("已有更新任务在进行中，跳过启动自动检查");
+        return;
+    };
     let current = env!("CARGO_PKG_VERSION");
 
     let github_result = match app.updater_builder().timeout(CHECK_TIMEOUT).build() {
@@ -184,8 +137,29 @@ pub async fn check_on_startup(app: AppHandle) {
             };
             match dl_update.download(|_chunk, _total| {}, || {}).await {
                 Ok(bytes) => {
-                    log::info!("GitHub 新版本 v{} 下载完成（{} bytes）", new_ver, bytes.len());
-                    prompt_github_install(&app, dl_update, bytes);
+                    log::info!(
+                        "GitHub 新版本 v{} 下载完成（{} bytes），准备安装并重启...",
+                        new_ver,
+                        bytes.len()
+                    );
+                    if crate::modules::recording::SessionState::global().phase() != 0 {
+                        log::info!("当前正在录制或处理视频，等待完成后再安装更新 v{}...", new_ver);
+                        while crate::modules::recording::SessionState::global().phase() != 0 {
+                            tokio::time::sleep(Duration::from_secs(5)).await;
+                        }
+                    }
+                    match tokio::task::spawn_blocking(move || dl_update.install(bytes)).await {
+                        Ok(Ok(())) => {
+                            log::info!("更新 v{} 安装完成，即将重启", new_ver);
+                            app.restart();
+                        }
+                        Ok(Err(e)) => {
+                            log::error!("安装更新 v{} 失败: {}", new_ver, e);
+                        }
+                        Err(e) => {
+                            log::error!("安装更新 v{} 任务异常: {}", new_ver, e);
+                        }
+                    }
                     return;
                 }
                 Err(e) => {
@@ -206,8 +180,11 @@ pub async fn check_on_startup(app: AppHandle) {
     match fetch_gitee_latest().await {
         Ok(rel) => {
             if is_newer_version(&rel.tag_name, current) {
-                log::info!("Gitee 检测到新版本 {}（当前 v{}）", rel.tag_name, current);
-                prompt_gitee_download(&app, &rel);
+                log::info!(
+                    "Gitee 检测到新版本 {}（当前 v{}），可通过「关于」页前往下载",
+                    rel.tag_name,
+                    current
+                );
             } else {
                 log::info!(
                     "Gitee 检查更新：当前已是最新版本（当前 v{}，远端 {}）",
@@ -303,6 +280,10 @@ pub async fn check_for_updates(app: AppHandle) -> Result<UpdateCheckResult, Stri
 /// 从 GitHub 下载并安装更新，随后重启应用
 #[tauri::command]
 pub async fn install_github_update(app: AppHandle) -> Result<(), String> {
+    let Some(_guard) = UpdatingGuard::try_acquire() else {
+        return Err("正在后台检查或安装更新，请稍后再试".to_string());
+    };
+
     let updater = app
         .updater_builder()
         .timeout(DOWNLOAD_TIMEOUT)
