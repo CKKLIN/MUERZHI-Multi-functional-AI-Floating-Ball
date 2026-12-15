@@ -311,6 +311,7 @@
   "tools.working": "Working",
   "tools.title": "Tools",
   "ball.menu.tools": "Tools",
+  "ball.menu.snip": "Snipaste",
   "customTools.title": "Custom Tools",
   "customTools.subtitle": "Drop HTML files into the specific folder to run as desktop tools",
   "customTools.openDir": "Open Directory",

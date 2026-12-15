@@ -199,6 +199,40 @@ pub fn run() {
             modules::windows::tray_menu::get_tray_menu_data,
             modules::windows::tray_menu::hide_tray_menu,
             modules::windows::tray_menu::tray_menu_action,
+            // Snipaste 截图贴图
+            modules::snipaste::snip_start_capture,
+            modules::snipaste::snip_get_session,
+            modules::snipaste::snip_focus_overlay,
+            modules::snipaste::snip_close_overlay,
+            modules::snipaste::snip_get_shortcuts,
+            modules::snipaste::snip_set_shortcuts,
+            modules::snipaste::snip_get_preferences,
+            modules::snipaste::snip_set_preferences,
+            modules::snipaste::snip_copy_image,
+            modules::snipaste::snip_copy_text,
+            modules::snipaste::snip_read_clipboard,
+            modules::snipaste::snip_ocr_image,
+            modules::snipaste::snip_save_image,
+            modules::snipaste::snip_push_history,
+            modules::snipaste::snip_get_history,
+            modules::snipaste::snip_clear_history,
+            modules::snipaste::snip_create_pin,
+            modules::snipaste::snip_show_pin,
+            modules::snipaste::snip_get_pin_data,
+            modules::snipaste::snip_list_pins,
+            modules::snipaste::snip_set_pin_click_through,
+            modules::snipaste::snip_set_pin_visible,
+            modules::snipaste::snip_toggle_all_pins_visible,
+            modules::snipaste::snip_disable_all_click_through,
+            modules::snipaste::snip_close_pin,
+            modules::snipaste::snip_close_all_pins,
+            modules::snipaste::snip_show_pin_menu,
+            modules::snipaste::snip_get_pin_menu_state,
+            modules::snipaste::snip_hide_pin_menu,
+            modules::snipaste::snip_pin_menu_action,
+            modules::snipaste::snip_show_pin_toolbar,
+            modules::snipaste::snip_hide_pin_toolbar,
+            modules::snipaste::snip_pin_toolbar_action,
             modules::windows::floating_ball::toggle_floating_ball,
             modules::windows::floating_ball::ball_expand,
             modules::windows::floating_ball::ball_collapse,
@@ -662,6 +696,12 @@ fn setup_ball_events(app: &tauri::AppHandle) {
                     modules::windows::open_or_focus(&app_spawn, "ai", "/ai");
                 });
             }
+            "snip" => {
+                let app_spawn = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    modules::windows::open_or_focus(&app_spawn, "snipaste", "/snipaste");
+                });
+            }
             "todo" => {
                 modules::windows::todo_windows::set_badge_flash(&app, false);
                 let app_spawn = app.clone();
@@ -832,6 +872,7 @@ fn register_global_shortcuts(app: &tauri::AppHandle) {
     if let Err(e) = r1.and(r2) {
         log::error!("Global shortcut register failed: {e}");
     }
+    modules::snipaste::init_shortcuts(app);
 }
 
 // ===== Agent 子系统命令（P3）=====

@@ -1,0 +1,1099 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Snipaste Capture</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; }
+  html, body {
+    width: 100vw; height: 100vh; overflow: hidden;
+    background: transparent;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    cursor: crosshair;
+  }
+  #stage {
+    position: fixed; inset: 0; width: 100vw; height: 100vh; display: block;
+  }
+  /* 放大镜与取色器 */
+  #magnifier {
+    position: fixed; z-index: 30; pointer-events: none;
+    width: 156px; border-radius: 8px; overflow: hidden;
+    background: rgba(24, 26, 32, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    display: none;
+  }
+  #magCanvas {
+    width: 156px; height: 112px; display: block;
+    image-rendering: pixelated;
+  }
+  .mag-info {
+    padding: 5px 8px; font-size: 11px; line-height: 1.45; color: #eef2f7;
+    font-family: Consolas, 'Courier New', monospace;
+  }
+  .mag-color-row { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+  .mag-swatch { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.4); flex-shrink: 0; }
+  .mag-hint { font-size: 10px; color: #94a3b8; margin-top: 2px; }
+
+  /* 选区尺寸徽标 */
+  #sizeBadge {
+    position: fixed; z-index: 25; pointer-events: none; display: none;
+    padding: 3px 8px; border-radius: 5px;
+    background: rgba(17, 24, 39, 0.85); color: #f8fafc;
+    font-size: 11px; font-family: Consolas, monospace;
+    border: 1px solid rgba(255,255,255,0.16);
+  }
+
+  /* 标注工具条 */
+  #toolbar {
+    position: fixed; z-index: 40; display: none;
+    align-items: center; gap: 4px; padding: 6px 8px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.96);
+    border: 1px solid rgba(15, 23, 42, 0.12);
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.22);
+    backdrop-filter: blur(12px);
+  }
+  .tb-btn {
+    width: 28px; height: 28px; border: none; border-radius: 6px;
+    background: transparent; color: #334155; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: background 0.15s, color 0.15s;
+  }
+  .tb-btn:hover { background: rgba(59, 130, 246, 0.12); color: #1d4ed8; }
+  .tb-btn.active { background: #2563eb; color: #ffffff; }
+  .tb-btn.primary { background: #10b981; color: #ffffff; width: auto; padding: 0 10px; font-size: 12px; font-weight: 600; gap: 4px; }
+  .tb-btn.primary:hover { background: #059669; }
+  .tb-btn.pin { background: #0ea5e9; color: #ffffff; width: auto; padding: 0 10px; font-size: 12px; font-weight: 600; gap: 4px; }
+  .tb-btn.pin:hover { background: #0284c7; }
+  .tb-sep { width: 1px; height: 18px; background: rgba(15, 23, 42, 0.12); margin: 0 2px; }
+
+  /* 二级样式条 */
+  #styleBar {
+    position: fixed; z-index: 39; display: none;
+    align-items: center; gap: 6px; padding: 5px 10px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.96);
+    border: 1px solid rgba(15, 23, 42, 0.12);
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.18);
+  }
+  .color-dot {
+    width: 16px; height: 16px; border-radius: 50%; border: 2px solid transparent; cursor: pointer;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,0.15);
+  }
+  .color-dot.active { border-color: #0f172a; transform: scale(1.15); }
+  .size-dot {
+    width: 22px; height: 22px; border-radius: 6px; border: 1px solid transparent;
+    background: transparent; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  }
+  .size-dot.active { background: rgba(37, 99, 235, 0.14); border-color: rgba(37, 99, 235, 0.4); }
+  .size-dot span { border-radius: 50%; background: #334155; display: block; }
+
+  /* 文字输入浮层 */
+  #textInput {
+    position: fixed; z-index: 45; display: none;
+    min-width: 100px; min-height: 28px; padding: 3px 6px;
+    border: 1.5px dashed #2563eb; border-radius: 4px;
+    background: rgba(255, 255, 255, 0.85); color: #ef4444;
+    font-family: 'Segoe UI', sans-serif; font-size: 18px; font-weight: 600;
+    outline: none; resize: both;
+  }
+
+  /* 轻提示 */
+  #toast {
+    position: fixed; left: 50%; top: 24px; transform: translateX(-50%);
+    z-index: 60; padding: 7px 14px; border-radius: 999px;
+    background: rgba(15, 23, 42, 0.88); color: #f8fafc; font-size: 12px;
+    pointer-events: none; opacity: 0; transition: opacity 0.2s;
+  }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="sizeBadge">0 × 0</div>
+
+<div id="magnifier">
+  <canvas id="magCanvas" width="156" height="112"></canvas>
+  <div class="mag-info">
+    <div id="magPos">0, 0</div>
+    <div class="mag-color-row">
+      <span class="mag-swatch" id="magSwatch"></span>
+      <span id="magColor">#000000</span>
+    </div>
+    <div class="mag-hint">C 复制 · Shift 切格式</div>
+  </div>
+</div>
+
+<div id="styleBar">
+  <div id="colorPalette" style="display:flex;align-items:center;gap:5px;"></div>
+  <div class="tb-sep"></div>
+  <div id="sizePalette" style="display:flex;align-items:center;gap:3px;"></div>
+</div>
+
+<div id="toolbar">
+  <button class="tb-btn" data-tool="rect" title="矩形">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/></svg>
+  </button>
+  <button class="tb-btn" data-tool="ellipse" title="椭圆">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="12" rx="9" ry="6.5"/></svg>
+  </button>
+  <button class="tb-btn" data-tool="arrow" title="箭头 (Tab 切直线)">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="19" x2="19" y2="5"/><polyline points="9 5 19 5 19 15"/></svg>
+  </button>
+  <button class="tb-btn" data-tool="line" title="直线">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="20" x2="20" y2="4"/></svg>
+  </button>
+  <button class="tb-btn" data-tool="pen" title="画笔">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg>
+  </button>
+  <button class="tb-btn" data-tool="marker" title="马克笔">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" opacity="0.7"><path d="M4 16l10-10 4 4-10 10H4v-4z"/></svg>
+  </button>
+  <button class="tb-btn" data-tool="text" title="文字">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+  </button>
+  <button class="tb-btn" data-tool="mosaic" title="马赛克">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="8" height="8"/><rect x="13" y="3" width="8" height="8" fill="currentColor"/><rect x="3" y="13" width="8" height="8" fill="currentColor"/><rect x="13" y="13" width="8" height="8"/></svg>
+  </button>
+  <button class="tb-btn" data-tool="blur" title="高斯模糊">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8" stroke-dasharray="3 2"/><circle cx="12" cy="12" r="3"/></svg>
+  </button>
+  <button class="tb-btn" data-tool="eraser" title="橡皮擦">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 20H7L3 16c-.8-.8-.8-2 0-2.8L13.4 2.8c.8-.8 2-.8 2.8 0L21 7.6c.8.8.8 2 0 2.8L11.4 20"/></svg>
+  </button>
+  <div class="tb-sep"></div>
+  <button class="tb-btn" id="btnUndo" title="撤销 (Ctrl+Z)">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 00-9-9 9 9 0 00-6 2.3L3 13"/></svg>
+  </button>
+  <button class="tb-btn" id="btnRedo" title="重做 (Ctrl+Y)">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 019-9 9 9 0 016 2.3l3 2.7"/></svg>
+  </button>
+  <div class="tb-sep"></div>
+  <button class="tb-btn" id="btnSave" title="另存为 (Ctrl+S)">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+  </button>
+  <button class="tb-btn pin" id="btnPin" title="贴到桌面 (Ctrl+T)">贴图</button>
+  <button class="tb-btn primary" id="btnCopy" title="复制 (Ctrl+C / 双击)">完成</button>
+  <button class="tb-btn" id="btnCancel" title="取消 (Esc)">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+  </button>
+</div>
+
+<textarea id="textInput" rows="1"></textarea>
+<div id="toast"></div>
+
+<script>
+(function() {
+  const { invoke } = window.__TAURI__.core;
+
+  const stage = document.getElementById('stage');
+  const ctx = stage.getContext('2d');
+  const magEl = document.getElementById('magnifier');
+  const magCanvas = document.getElementById('magCanvas');
+  const magCtx = magCanvas.getContext('2d');
+  const magPos = document.getElementById('magPos');
+  const magSwatch = document.getElementById('magSwatch');
+  const magColor = document.getElementById('magColor');
+  const sizeBadge = document.getElementById('sizeBadge');
+  const toolbar = document.getElementById('toolbar');
+  const styleBar = document.getElementById('styleBar');
+  const textInput = document.getElementById('textInput');
+  const toastEl = document.getElementById('toast');
+
+  const COLORS = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#3b82f6', '#a855f7', '#ffffff', '#0f172a'];
+  const SIZES = [2, 4, 8, 14];
+
+  let session = null;
+  let scale = 1;
+  let baseImg = new Image();
+  let offBase = document.createElement('canvas');
+  let offBaseCtx = offBase.getContext('2d', { willReadFrequently: true });
+  let offMosaic = document.createElement('canvas');
+  let offBlur = document.createElement('canvas');
+  let offEffect = document.createElement('canvas');
+  let offEffectCtx = offEffect.getContext('2d');
+
+  let mode = 'detect'; // 'detect' | 'creating' | 'selected'
+  let sel = null; // { x, y, w, h } in physical px
+  let hoverRect = null;
+  let hoverMatches = [];
+  let hoverMatchIdx = 0;
+
+  let mousePhys = { x: 0, y: 0 };
+  let colorFormat = 'hex'; // 'hex' | 'rgb'
+  let altPressed = false;
+  let spacePressed = false;
+
+  // 选区拖拽/缩放状态
+  let dragKind = null; // 'create' | 'move' | 'n'|'s'|'e'|'w'|'nw'|'ne'|'sw'|'se' | 'draw'
+  let dragStart = { x: 0, y: 0 };
+  let selStart = null;
+
+  // 标注状态
+  let activeTool = null; // null | rect | ellipse | arrow | line | pen | marker | text | mosaic | blur | eraser
+  let strokeColor = '#ef4444';
+  let strokeWidth = 4;
+  let shapes = []; // 矢量图元 + 涂抹快照
+  let redoStack = [];
+  let drawingShape = null;
+
+  // 历史回放
+  let historyList = [];
+  let historyIndex = -1; // -1 表示当前桌面快照
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => toastEl.classList.remove('show'), 1400);
+  }
+
+  function initPalettes() {
+    const cp = document.getElementById('colorPalette');
+    COLORS.forEach(c => {
+      const el = document.createElement('button');
+      el.className = 'color-dot' + (c === strokeColor ? ' active' : '');
+      el.style.background = c;
+      el.onclick = () => {
+        strokeColor = c;
+        cp.querySelectorAll('.color-dot').forEach(d => d.classList.remove('active'));
+        el.classList.add('active');
+      };
+      cp.appendChild(el);
+    });
+    const sp = document.getElementById('sizePalette');
+    SIZES.forEach(sz => {
+      const el = document.createElement('button');
+      el.className = 'size-dot' + (sz === strokeWidth ? ' active' : '');
+      const dot = document.createElement('span');
+      const d = Math.max(4, Math.min(14, sz + 2));
+      dot.style.width = d + 'px';
+      dot.style.height = d + 'px';
+      el.appendChild(dot);
+      el.onclick = () => {
+        strokeWidth = sz;
+        sp.querySelectorAll('.size-dot').forEach(b => b.classList.remove('active'));
+        el.classList.add('active');
+      };
+      sp.appendChild(el);
+    });
+  }
+
+  function loadImageFromUrl(url) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = url;
+    });
+  }
+
+  function toPhys(clientX, clientY) {
+    const rect = stage.getBoundingClientRect();
+    const rx = rect.width > 0 ? (clientX - rect.left) / rect.width : 0;
+    const ry = rect.height > 0 ? (clientY - rect.top) / rect.height : 0;
+    return {
+      x: rx * stage.width,
+      y: ry * stage.height,
+    };
+  }
+
+  function physToCssX(px) {
+    const rect = stage.getBoundingClientRect();
+    return stage.width > 0 ? (px / stage.width) * rect.width : px / scale;
+  }
+
+  function physToCssY(py) {
+    const rect = stage.getBoundingClientRect();
+    return stage.height > 0 ? (py / stage.height) * rect.height : py / scale;
+  }
+
+  function buildEffectsFromOffBase(targetW, targetH) {
+    offEffect.width = targetW;
+    offEffect.height = targetH;
+    offEffectCtx.clearRect(0, 0, offEffect.width, offEffect.height);
+    offMosaic.width = 0;
+    offBlur.width = 0;
+  }
+
+  function ensureMosaic() {
+    const targetW = offBase.width, targetH = offBase.height;
+    if (!targetW || (offMosaic.width === targetW && offMosaic.height === targetH)) return;
+    offMosaic.width = targetW;
+    offMosaic.height = targetH;
+    const mCtx = offMosaic.getContext('2d');
+    const mw = Math.max(1, Math.floor(targetW / 12));
+    const mh = Math.max(1, Math.floor(targetH / 12));
+    const tiny = document.createElement('canvas');
+    tiny.width = mw; tiny.height = mh;
+    tiny.getContext('2d').drawImage(offBase, 0, 0, mw, mh);
+    mCtx.imageSmoothingEnabled = false;
+    mCtx.drawImage(tiny, 0, 0, targetW, targetH);
+  }
+
+  function ensureBlur() {
+    const targetW = offBase.width, targetH = offBase.height;
+    if (!targetW || (offBlur.width === targetW && offBlur.height === targetH)) return;
+    offBlur.width = targetW;
+    offBlur.height = targetH;
+    const bCtx = offBlur.getContext('2d');
+    bCtx.filter = 'blur(10px)';
+    bCtx.drawImage(offBase, 0, 0);
+    bCtx.filter = 'none';
+  }
+
+  async function applyVirtualMonitors() {
+    if (!session) return;
+    const targetW = session.virtualW || 1920;
+    const targetH = session.virtualH || 1080;
+    stage.width = targetW;
+    stage.height = targetH;
+    offBase.width = targetW;
+    offBase.height = targetH;
+    offBaseCtx.fillStyle = '#000000';
+    offBaseCtx.fillRect(0, 0, targetW, targetH);
+
+    const imgs = await Promise.all((session.monitors || []).map(async (m) => {
+      const img = await loadImageFromUrl(m.dataUrl);
+      return { m, img };
+    }));
+    for (const { m, img } of imgs) {
+      offBaseCtx.drawImage(img, m.x, m.y, m.width, m.height);
+    }
+    baseImg = { width: targetW, height: targetH };
+    buildEffectsFromOffBase(targetW, targetH);
+    render();
+  }
+
+  async function applyBackdrop(url, isHistory = false) {
+    const loaded = await loadImageFromUrl(url);
+    const targetW = (session && session.virtualW) || loaded.width;
+    const targetH = (session && session.virtualH) || loaded.height;
+
+    stage.width = targetW;
+    stage.height = targetH;
+    offBase.width = targetW;
+    offBase.height = targetH;
+
+    if (isHistory && (loaded.width !== targetW || loaded.height !== targetH)) {
+      offBaseCtx.fillStyle = '#0f172a';
+      offBaseCtx.fillRect(0, 0, targetW, targetH);
+      const ox = Math.max(0, Math.round((targetW - loaded.width) / 2));
+      const oy = Math.max(0, Math.round((targetH - loaded.height) / 2));
+      offBaseCtx.drawImage(loaded, ox, oy);
+      sel = { x: ox, y: oy, w: Math.min(loaded.width, targetW), h: Math.min(loaded.height, targetH) };
+      mode = 'selected';
+      positionToolbar();
+    } else {
+      offBaseCtx.drawImage(loaded, 0, 0);
+    }
+    baseImg = loaded;
+    buildEffectsFromOffBase(targetW, targetH);
+    render();
+  }
+
+  function normRect(r) {
+    let x = r.x, y = r.y, w = r.w, h = r.h;
+    if (w < 0) { x += w; w = -w; }
+    if (h < 0) { y += h; h = -h; }
+    x = Math.max(0, Math.min(stage.width, Math.round(x)));
+    y = Math.max(0, Math.min(stage.height, Math.round(y)));
+    w = Math.max(1, Math.min(stage.width - x, Math.round(w)));
+    h = Math.max(1, Math.min(stage.height - y, Math.round(h)));
+    return { x, y, w, h };
+  }
+
+  function drawArrowHead(c, x1, y1, x2, y2, lw) {
+    const dx = x2 - x1, dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    if (len < 2) return;
+    const ux = dx / len, uy = dy / len;
+    const nx = -uy, ny = ux;
+
+    const headLen = Math.min(len * 0.65, Math.max(12, lw * 3.8));
+    const neckLen = headLen * 0.72;
+    const barbW = headLen * 0.42;
+    const tailHalf = Math.max(0.8, lw * 0.22);
+    const neckHalf = Math.max(1.8, lw * 0.72);
+
+    const neckX = x2 - ux * neckLen;
+    const neckY = y2 - uy * neckLen;
+    const baseHeadX = x2 - ux * headLen;
+    const baseHeadY = y2 - uy * headLen;
+
+    c.beginPath();
+    c.moveTo(x1 + nx * tailHalf, y1 + ny * tailHalf);
+    c.lineTo(neckX + nx * neckHalf, neckY + ny * neckHalf);
+    c.lineTo(baseHeadX + nx * barbW, baseHeadY + ny * barbW);
+    c.lineTo(x2, y2);
+    c.lineTo(baseHeadX - nx * barbW, baseHeadY - ny * barbW);
+    c.lineTo(neckX - nx * neckHalf, neckY - ny * neckHalf);
+    c.lineTo(x1 - nx * tailHalf, y1 - ny * tailHalf);
+    c.closePath();
+    c.fill();
+  }
+
+  function drawShape(c, s) {
+    c.save();
+    c.strokeStyle = s.color;
+    c.fillStyle = s.color;
+    c.lineWidth = s.width * scale;
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+
+    if (s.type === 'rect') {
+      c.strokeRect(s.x, s.y, s.w, s.h);
+    } else if (s.type === 'ellipse') {
+      c.beginPath();
+      c.ellipse(s.x + s.w / 2, s.y + s.h / 2, Math.abs(s.w / 2), Math.abs(s.h / 2), 0, 0, Math.PI * 2);
+      c.stroke();
+    } else if (s.type === 'line') {
+      c.beginPath();
+      c.moveTo(s.x1, s.y1);
+      c.lineTo(s.x2, s.y2);
+      c.stroke();
+    } else if (s.type === 'arrow') {
+      drawArrowHead(c, s.x1, s.y1, s.x2, s.y2, s.width * scale);
+    } else if (s.type === 'pen' || s.type === 'marker') {
+      if (s.type === 'marker') {
+        c.globalAlpha = 0.42;
+        c.lineWidth = s.width * scale * 2.8;
+      }
+      if (s.points.length > 0) {
+        c.beginPath();
+        c.moveTo(s.points[0].x, s.points[0].y);
+        for (let i = 1; i < s.points.length; i++) {
+          c.lineTo(s.points[i].x, s.points[i].y);
+        }
+        c.stroke();
+      }
+    } else if (s.type === 'text') {
+      const fontSize = Math.max(14, (s.width * 4 + 10) * scale);
+      c.font = `600 ${fontSize}px "Segoe UI", sans-serif`;
+      c.textBaseline = 'top';
+      const lines = (s.text || '').split('\n');
+      lines.forEach((line, idx) => {
+        c.fillText(line, s.x, s.y + idx * fontSize * 1.25);
+      });
+    }
+    c.restore();
+  }
+
+  function rebuildPixelEffects() {
+    offEffectCtx.clearRect(0, 0, offEffect.width, offEffect.height);
+    for (const s of shapes) {
+      if (s.type === 'mosaic' || s.type === 'blur') {
+        if (s.type === 'mosaic') ensureMosaic();
+        else ensureBlur();
+        const src = s.type === 'mosaic' ? offMosaic : offBlur;
+        const r = Math.max(8, s.width * scale * 2.2);
+        for (const p of s.points) {
+          offEffectCtx.save();
+          offEffectCtx.beginPath();
+          offEffectCtx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          offEffectCtx.clip();
+          offEffectCtx.drawImage(src, p.x - r, p.y - r, r * 2, r * 2, p.x - r, p.y - r, r * 2, r * 2);
+          offEffectCtx.restore();
+        }
+      } else if (s.type === 'eraser') {
+        const r = Math.max(8, s.width * scale * 2.2);
+        offEffectCtx.save();
+        offEffectCtx.globalCompositeOperation = 'destination-out';
+        for (const p of s.points) {
+          offEffectCtx.beginPath();
+          offEffectCtx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          offEffectCtx.fill();
+        }
+        offEffectCtx.restore();
+      }
+    }
+  }
+
+  let renderRaf = 0;
+  function scheduleRender() {
+    if (!renderRaf) {
+      renderRaf = requestAnimationFrame(() => {
+        renderRaf = 0;
+        render();
+      });
+    }
+  }
+
+  function render() {
+    if (!baseImg.width) return;
+    ctx.clearRect(0, 0, stage.width, stage.height);
+    ctx.drawImage(offBase, 0, 0);
+
+    // 暗色遮罩
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.fillRect(0, 0, stage.width, stage.height);
+
+    const activeRect = sel || hoverRect;
+    if (activeRect) {
+      const r = normRect(activeRect);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(r.x, r.y, r.w, r.h);
+      ctx.clip();
+      ctx.drawImage(offBase, 0, 0);
+      ctx.drawImage(offEffect, 0, 0);
+      for (const s of shapes) {
+        if (s.type !== 'mosaic' && s.type !== 'blur' && s.type !== 'eraser') {
+          drawShape(ctx, s);
+        }
+      }
+      if (drawingShape && drawingShape.type !== 'mosaic' && drawingShape.type !== 'blur' && drawingShape.type !== 'eraser') {
+        drawShape(ctx, drawingShape);
+      }
+      ctx.restore();
+
+      // 选区边框
+      ctx.save();
+      ctx.strokeStyle = sel ? '#2563eb' : '#38bdf8';
+      ctx.lineWidth = Math.max(1.5, 2 * scale);
+      ctx.strokeRect(r.x, r.y, r.w, r.h);
+
+      if (sel && !activeTool) {
+        // 8 个拖拽控制点
+        const hs = 4 * scale;
+        const pts = [
+          [r.x, r.y], [r.x + r.w / 2, r.y], [r.x + r.w, r.y],
+          [r.x + r.w, r.y + r.h / 2], [r.x + r.w, r.y + r.h],
+          [r.x + r.w / 2, r.y + r.h], [r.x, r.y + r.h], [r.x, r.y + r.h / 2]
+        ];
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#2563eb';
+        ctx.lineWidth = 1.5 * scale;
+        for (const [px, py] of pts) {
+          ctx.fillRect(px - hs, py - hs, hs * 2, hs * 2);
+          ctx.strokeRect(px - hs, py - hs, hs * 2, hs * 2);
+        }
+      }
+      ctx.restore();
+
+      // 尺寸徽标
+      sizeBadge.style.display = 'block';
+      sizeBadge.textContent = `${r.w} × ${r.h}`;
+      const bx = physToCssX(r.x);
+      const by = physToCssY(r.y) - 26;
+      sizeBadge.style.left = Math.max(8, bx) + 'px';
+      sizeBadge.style.top = (by > 4 ? by : physToCssY(r.y) + 6) + 'px';
+    } else {
+      sizeBadge.style.display = 'none';
+    }
+
+    updateMagnifier();
+  }
+
+  function updateMagnifier() {
+    const shouldShow = (mode === 'detect' || altPressed) && !activeTool;
+    if (!shouldShow || !baseImg.width) {
+      magEl.style.display = 'none';
+      return;
+    }
+    magEl.style.display = 'block';
+    const px = Math.max(0, Math.min(stage.width - 1, Math.round(mousePhys.x)));
+    const py = Math.max(0, Math.min(stage.height - 1, Math.round(mousePhys.y)));
+
+    // 取 15x11 像素区域最近邻放大
+    const sw = 15, sh = 11;
+    const sx = Math.max(0, Math.min(stage.width - sw, px - 7));
+    const sy = Math.max(0, Math.min(stage.height - sh, py - 5));
+    magCtx.imageSmoothingEnabled = false;
+    magCtx.clearRect(0, 0, magCanvas.width, magCanvas.height);
+    magCtx.drawImage(offBase, sx, sy, sw, sh, 0, 0, magCanvas.width, magCanvas.height);
+
+    // 十字准星
+    const cellW = magCanvas.width / sw;
+    const cellH = magCanvas.height / sh;
+    const cx = (px - sx) * cellW;
+    const cy = (py - sy) * cellH;
+    magCtx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+    magCtx.lineWidth = 1.5;
+    magCtx.strokeRect(cx, cy, cellW, cellH);
+
+    // 像素色值
+    const pixel = offBaseCtx.getImageData(px, py, 1, 1).data;
+    const hex = '#' + [pixel[0], pixel[1], pixel[2]].map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+    const rgb = `rgb(${pixel[0]}, ${pixel[1]}, ${pixel[2]})`;
+    magPos.textContent = `X:${px}  Y:${py}`;
+    magSwatch.style.background = hex;
+    magColor.textContent = colorFormat === 'hex' ? hex : rgb;
+
+    // 位置避让屏幕边缘
+    const lx = physToCssX(px);
+    const ly = physToCssY(py);
+    const mx = lx + 18 + 164 > window.innerWidth ? lx - 174 : lx + 18;
+    const my = ly + 18 + 178 > window.innerHeight ? ly - 186 : ly + 18;
+    magEl.style.left = Math.max(6, mx) + 'px';
+    magEl.style.top = Math.max(6, my) + 'px';
+  }
+
+  function positionToolbar() {
+    if (!sel) {
+      toolbar.style.display = 'none';
+      styleBar.style.display = 'none';
+      return;
+    }
+    const r = normRect(sel);
+    toolbar.style.display = 'flex';
+    const tbRect = toolbar.getBoundingClientRect();
+    let left = physToCssX(r.x + r.w) - tbRect.width;
+    left = Math.max(8, Math.min(window.innerWidth - tbRect.width - 8, left));
+    let top = physToCssY(r.y + r.h) + 8;
+    if (top + tbRect.height > window.innerHeight - 8) {
+      top = physToCssY(r.y) - tbRect.height - 8;
+    }
+    if (top < 8) top = physToCssY(r.y + r.h) - tbRect.height - 8;
+    toolbar.style.left = left + 'px';
+    toolbar.style.top = Math.max(8, top) + 'px';
+
+    if (activeTool) {
+      styleBar.style.display = 'flex';
+      const sbRect = styleBar.getBoundingClientRect();
+      styleBar.style.left = Math.max(8, Math.min(window.innerWidth - sbRect.width - 8, left)) + 'px';
+      const sbTop = top + tbRect.height + 6;
+      styleBar.style.top = (sbTop + sbRect.height > window.innerHeight ? top - sbRect.height - 6 : sbTop) + 'px';
+    } else {
+      styleBar.style.display = 'none';
+    }
+  }
+
+  function hitHandle(px, py) {
+    if (!sel || activeTool) return null;
+    const r = normRect(sel);
+    const pad = 8 * scale;
+    const nearL = Math.abs(px - r.x) <= pad;
+    const nearR = Math.abs(px - (r.x + r.w)) <= pad;
+    const nearT = Math.abs(py - r.y) <= pad;
+    const nearB = Math.abs(py - (r.y + r.h)) <= pad;
+    if (nearL && nearT) return 'nw';
+    if (nearR && nearT) return 'ne';
+    if (nearL && nearB) return 'sw';
+    if (nearR && nearB) return 'se';
+    if (nearT && px > r.x && px < r.x + r.w) return 'n';
+    if (nearB && px > r.x && px < r.x + r.w) return 's';
+    if (nearL && py > r.y && py < r.y + r.h) return 'w';
+    if (nearR && py > r.y && py < r.y + r.h) return 'e';
+    if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) return 'move';
+    return null;
+  }
+
+  function findWindowsAt(px, py) {
+    if (!session || !session.windows) return [];
+    return session.windows.filter(w => px >= w.x && px <= w.x + w.width && py >= w.y && py <= w.y + w.height);
+  }
+
+  function exportSelectionCanvas() {
+    commitTextInput();
+    if (!sel) return null;
+    const r = normRect(sel);
+    const out = document.createElement('canvas');
+    out.width = r.w;
+    out.height = r.h;
+    const oc = out.getContext('2d');
+    oc.drawImage(offBase, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+    oc.drawImage(offEffect, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+    oc.save();
+    oc.translate(-r.x, -r.y);
+    for (const s of shapes) {
+      if (s.type !== 'mosaic' && s.type !== 'blur' && s.type !== 'eraser') {
+        drawShape(oc, s);
+      }
+    }
+    oc.restore();
+    return out;
+  }
+
+  async function finishCopy() {
+    const out = exportSelectionCanvas();
+    if (!out) return;
+    const pngUrl = out.toDataURL('image/png');
+    const imgData = out.getContext('2d').getImageData(0, 0, out.width, out.height);
+    // 将 Uint8ClampedArray 转为 Base64
+    let bin = '';
+    const bytes = imgData.data;
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    const rgbaB64 = btoa(bin);
+    await invoke('snip_copy_image', { rgbaBase64: rgbaB64, width: out.width, height: out.height });
+    await invoke('snip_push_history', { dataUrl: pngUrl, width: out.width, height: out.height });
+    await invoke('snip_close_overlay');
+  }
+
+  async function finishPin() {
+    const out = exportSelectionCanvas();
+    if (!out) return;
+    const pngUrl = out.toDataURL('image/png');
+    const r = normRect(sel);
+    const cx = r.x + r.w / 2;
+    const cy = r.y + r.h / 2;
+    const mon = (session.monitors || []).find(
+      m => cx >= m.x && cx < m.x + m.width && cy >= m.y && cy < m.y + m.height
+    );
+    const targetScale = (mon && mon.scaleFactor) || scale;
+    await invoke('snip_push_history', { dataUrl: pngUrl, width: out.width, height: out.height });
+    await invoke('snip_create_pin', {
+      kind: 'image',
+      content: pngUrl,
+      width: Math.round(r.w / targetScale),
+      height: Math.round(r.h / targetScale),
+      x: Math.round(session.virtualX + r.x),
+      y: Math.round(session.virtualY + r.y),
+    });
+    await invoke('snip_close_overlay');
+  }
+
+  async function finishSave() {
+    const out = exportSelectionCanvas();
+    if (!out) return;
+    const pngUrl = out.toDataURL('image/png');
+    const saved = await invoke('snip_save_image', { pngDataUrl: pngUrl });
+    await invoke('snip_push_history', { dataUrl: pngUrl, width: out.width, height: out.height });
+    showToast('已保存到桌面: ' + saved.split('\\').pop());
+    setTimeout(() => invoke('snip_close_overlay'), 700);
+  }
+
+  function commitTextInput() {
+    if (textInput.style.display === 'none') return;
+    const val = textInput.value.trim();
+    const lx = parseFloat(textInput.style.left) * scale;
+    const ly = parseFloat(textInput.style.top) * scale;
+    textInput.style.display = 'none';
+    textInput.value = '';
+    if (val) {
+      shapes.push({ type: 'text', x: lx, y: ly, text: val, color: strokeColor, width: strokeWidth });
+      redoStack = [];
+      render();
+    }
+  }
+
+  // 事件绑定
+  stage.addEventListener('mousedown', (e) => {
+    if (e.button === 2) {
+      if (activeTool) {
+        activeTool = null;
+        toolbar.querySelectorAll('.tb-btn[data-tool]').forEach(b => b.classList.remove('active'));
+        positionToolbar();
+        render();
+      } else {
+        invoke('snip_close_overlay');
+      }
+      return;
+    }
+    if (e.button !== 0) return;
+
+    const pt = toPhys(e.clientX, e.clientY);
+    const px = pt.x;
+    const py = pt.y;
+
+    if (mode === 'detect') {
+      mode = 'creating';
+      dragKind = 'create';
+      dragStart = { x: px, y: py };
+      sel = { x: px, y: py, w: 1, h: 1 };
+      toolbar.style.display = 'none';
+      styleBar.style.display = 'none';
+      render();
+      return;
+    }
+
+    if (activeTool === 'text') {
+      commitTextInput();
+      textInput.style.display = 'block';
+      textInput.style.left = e.clientX + 'px';
+      textInput.style.top = e.clientY + 'px';
+      textInput.style.color = strokeColor;
+      textInput.style.fontSize = Math.max(14, strokeWidth * 4 + 10) + 'px';
+      setTimeout(() => textInput.focus(), 10);
+      return;
+    }
+
+    if (activeTool) {
+      dragKind = 'draw';
+      dragStart = { x: px, y: py };
+      if (activeTool === 'pen' || activeTool === 'marker' || activeTool === 'mosaic' || activeTool === 'blur' || activeTool === 'eraser') {
+        drawingShape = { type: activeTool, points: [{ x: px, y: py }], color: strokeColor, width: strokeWidth };
+        if (activeTool === 'mosaic' || activeTool === 'blur' || activeTool === 'eraser') {
+          shapes.push(drawingShape);
+          rebuildPixelEffects();
+        }
+      } else if (activeTool === 'line' || activeTool === 'arrow') {
+        drawingShape = { type: activeTool, x1: px, y1: py, x2: px, y2: py, color: strokeColor, width: strokeWidth };
+      } else {
+        drawingShape = { type: activeTool, x: px, y: py, w: 0, h: 0, color: strokeColor, width: strokeWidth };
+      }
+      render();
+      return;
+    }
+
+    const hit = hitHandle(px, py);
+    if (hit) {
+      dragKind = hit;
+      dragStart = { x: px, y: py };
+      selStart = { ...normRect(sel) };
+      toolbar.style.display = 'none';
+      styleBar.style.display = 'none';
+    }
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    const pt = toPhys(e.clientX, e.clientY);
+    const px = pt.x;
+    const py = pt.y;
+    mousePhys = { x: px, y: py };
+
+    if (mode === 'detect') {
+      hoverMatches = findWindowsAt(px, py);
+      if (hoverMatchIdx >= hoverMatches.length) hoverMatchIdx = 0;
+      const m = hoverMatches[hoverMatchIdx];
+      hoverRect = m ? { x: m.x, y: m.y, w: m.width, h: m.height } : { x: 0, y: 0, w: stage.width, h: stage.height };
+      scheduleRender();
+      return;
+    }
+
+    if (!dragKind) {
+      if (altPressed) scheduleRender();
+      return;
+    }
+
+    const dx = px - dragStart.x;
+    const dy = py - dragStart.y;
+
+    if (dragKind === 'create') {
+      let w = dx, h = dy;
+      if (e.shiftKey) {
+        const s = Math.max(Math.abs(w), Math.abs(h));
+        w = w < 0 ? -s : s;
+        h = h < 0 ? -s : s;
+      }
+      sel = { x: dragStart.x, y: dragStart.y, w, h };
+      scheduleRender();
+      return;
+    }
+
+    if (dragKind === 'draw' && drawingShape) {
+      if (drawingShape.points) {
+        drawingShape.points.push({ x: px, y: py });
+        if (drawingShape.type === 'mosaic' || drawingShape.type === 'blur' || drawingShape.type === 'eraser') {
+          rebuildPixelEffects();
+        }
+      } else if (drawingShape.type === 'line' || drawingShape.type === 'arrow') {
+        drawingShape.x2 = px;
+        drawingShape.y2 = py;
+      } else {
+        drawingShape.w = dx;
+        drawingShape.h = dy;
+        if (e.shiftKey) {
+          const s = Math.max(Math.abs(dx), Math.abs(dy));
+          drawingShape.w = dx < 0 ? -s : s;
+          drawingShape.h = dy < 0 ? -s : s;
+        }
+      }
+      render();
+      return;
+    }
+
+    if (selStart) {
+      const s = { ...selStart };
+      if (dragKind === 'move' || spacePressed) {
+        s.x = Math.max(0, Math.min(stage.width - s.w, s.x + dx));
+        s.y = Math.max(0, Math.min(stage.height - s.h, s.y + dy));
+      } else {
+        if (dragKind.includes('w')) { s.x += dx; s.w -= dx; }
+        if (dragKind.includes('e')) { s.w += dx; }
+        if (dragKind.includes('n')) { s.y += dy; s.h -= dy; }
+        if (dragKind.includes('s')) { s.h += dy; }
+      }
+      sel = s;
+      scheduleRender();
+    }
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (!dragKind) return;
+    if (dragKind === 'create') {
+      const dist = Math.abs(sel.w) + Math.abs(sel.h);
+      if (dist < 10 && hoverRect) {
+        sel = { ...hoverRect };
+      } else {
+        sel = normRect(sel);
+      }
+      mode = 'selected';
+      hoverRect = null;
+      positionToolbar();
+    } else if (dragKind === 'draw' && drawingShape) {
+      if (drawingShape.type !== 'mosaic' && drawingShape.type !== 'blur' && drawingShape.type !== 'eraser') {
+        shapes.push(drawingShape);
+      }
+      redoStack = [];
+      drawingShape = null;
+    } else if (sel) {
+      sel = normRect(sel);
+      positionToolbar();
+    }
+    dragKind = null;
+    render();
+  });
+
+  stage.addEventListener('dblclick', () => {
+    if (mode === 'selected' && !activeTool) {
+      finishCopy();
+    }
+  });
+
+  window.addEventListener('wheel', (e) => {
+    if (!activeTool) return;
+    const idx = SIZES.indexOf(strokeWidth);
+    const nextIdx = e.deltaY < 0 ? Math.min(SIZES.length - 1, idx + 1) : Math.max(0, idx - 1);
+    strokeWidth = SIZES[nextIdx];
+    document.querySelectorAll('#sizePalette .size-dot').forEach((b, i) => b.classList.toggle('active', i === nextIdx));
+  }, { passive: true });
+
+  window.addEventListener('keydown', (e) => {
+    if (document.activeElement === textInput) {
+      if (e.key === 'Escape') { textInput.style.display = 'none'; textInput.value = ''; }
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commitTextInput(); }
+      return;
+    }
+    if (e.key === 'Alt') { altPressed = true; render(); }
+    if (e.key === ' ') { spacePressed = true; }
+    if (e.key === 'Escape') { invoke('snip_close_overlay'); return; }
+
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      if (mode === 'detect' && hoverMatches.length > 1) {
+        hoverMatchIdx = (hoverMatchIdx + 1) % hoverMatches.length;
+        const m = hoverMatches[hoverMatchIdx];
+        hoverRect = { x: m.x, y: m.y, w: m.width, h: m.height };
+        render();
+      } else if (activeTool === 'arrow' || activeTool === 'line') {
+        const next = activeTool === 'arrow' ? 'line' : 'arrow';
+        selectTool(next);
+      }
+      return;
+    }
+
+    if (e.key === 'Shift' && (mode === 'detect' || altPressed)) {
+      colorFormat = colorFormat === 'hex' ? 'rgb' : 'hex';
+      updateMagnifier();
+    }
+    if ((e.key === 'c' || e.key === 'C') && !e.ctrlKey && (mode === 'detect' || altPressed)) {
+      invoke('snip_copy_text', { text: magColor.textContent });
+      showToast('已复制色值: ' + magColor.textContent);
+      return;
+    }
+
+    if (e.ctrlKey && (e.key === 'c' || e.key === 'C')) { e.preventDefault(); finishCopy(); return; }
+    if (e.key === 'Enter' && mode === 'selected') { e.preventDefault(); finishCopy(); return; }
+    if (e.ctrlKey && (e.key === 't' || e.key === 'T')) { e.preventDefault(); finishPin(); return; }
+    if (e.ctrlKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); finishSave(); return; }
+
+    if (e.ctrlKey && e.shiftKey && (e.key === 'z' || e.key === 'Z')) {
+      e.preventDefault();
+      shapes = []; redoStack = []; rebuildPixelEffects(); render();
+      return;
+    }
+    if (e.ctrlKey && (e.key === 'z' || e.key === 'Z')) {
+      e.preventDefault();
+      if (shapes.length > 0) {
+        redoStack.push(shapes.pop());
+        rebuildPixelEffects(); render();
+      }
+      return;
+    }
+    if (e.ctrlKey && (e.key === 'y' || e.key === 'Y')) {
+      e.preventDefault();
+      if (redoStack.length > 0) {
+        shapes.push(redoStack.pop());
+        rebuildPixelEffects(); render();
+      }
+      return;
+    }
+
+    // 历史回放 , / .
+    if ((e.key === ',' || e.key === '.') && historyList.length > 0) {
+      if (e.key === ',') {
+        historyIndex = Math.min(historyList.length - 1, historyIndex + 1);
+      } else {
+        historyIndex = Math.max(-1, historyIndex - 1);
+      }
+      if (historyIndex === -1) {
+        sel = null;
+        mode = 'detect';
+        positionToolbar();
+        applyVirtualMonitors();
+        showToast('回到当前桌面画面');
+      } else {
+        const hItem = historyList[historyIndex];
+        applyBackdrop(hItem.dataUrl, true);
+        showToast(`历史截图 ${historyIndex + 1}/${historyList.length}`);
+      }
+      return;
+    }
+
+    // WASD / 方向键微调选区
+    if (sel && mode === 'selected') {
+      const step = e.shiftKey ? 10 : 1;
+      let moved = false;
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') { sel.x -= step; moved = true; }
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') { sel.x += step; moved = true; }
+      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') { sel.y -= step; moved = true; }
+      if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') { sel.y += step; moved = true; }
+      if (moved) {
+        sel = normRect(sel);
+        positionToolbar();
+        render();
+      }
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.key === 'Alt') { altPressed = false; render(); }
+    if (e.key === ' ') { spacePressed = false; }
+  });
+
+  window.addEventListener('contextmenu', e => e.preventDefault());
+
+  function selectTool(tool) {
+    commitTextInput();
+    activeTool = activeTool === tool ? null : tool;
+    toolbar.querySelectorAll('.tb-btn[data-tool]').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('data-tool') === activeTool);
+    });
+    positionToolbar();
+  }
+
+  toolbar.querySelectorAll('.tb-btn[data-tool]').forEach(btn => {
+    btn.onclick = () => selectTool(btn.getAttribute('data-tool'));
+  });
+  document.getElementById('btnUndo').onclick = () => {
+    if (shapes.length > 0) { redoStack.push(shapes.pop()); rebuildPixelEffects(); render(); }
+  };
+  document.getElementById('btnRedo').onclick = () => {
+    if (redoStack.length > 0) { shapes.push(redoStack.pop()); rebuildPixelEffects(); render(); }
+  };
+  document.getElementById('btnCopy').onclick = finishCopy;
+  document.getElementById('btnPin').onclick = finishPin;
+  document.getElementById('btnSave').onclick = finishSave;
+  document.getElementById('btnCancel').onclick = () => invoke('snip_close_overlay');
+
+  window.addEventListener('mouseenter', () => {
+    invoke('snip_focus_overlay');
+  });
+
+  (async function bootstrap() {
+    initPalettes();
+    session = await invoke('snip_get_session');
+    if (!session) return;
+    scale = session.scaleFactor || window.devicePixelRatio || 1;
+    historyList = session.history || [];
+    await applyVirtualMonitors();
+  })();
+})();
+</script>
+</body>
+</html>

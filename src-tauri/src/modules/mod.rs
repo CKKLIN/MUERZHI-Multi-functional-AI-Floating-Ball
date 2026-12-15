@@ -10,6 +10,7 @@ pub mod i18n;
 pub mod media;
 pub mod recording;
 pub mod settings;
+pub mod snipaste;
 pub mod todo;
 pub mod tools;
 pub mod updater;

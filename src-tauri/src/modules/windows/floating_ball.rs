@@ -1082,6 +1082,7 @@ fn ball_data_script(app: &AppHandle) -> String {
     let i18n = crate::modules::i18n::I18n::global();
     let catalog = [
         ("record", "\u{25cf}", "record"),
+        ("snip", "\u{2702}", "snip"),
         ("ai", "\u{2726}", "ai"),
         ("todo", "\u{2611}", "todo"),
         ("tools", "\u{2692}", "tools"),

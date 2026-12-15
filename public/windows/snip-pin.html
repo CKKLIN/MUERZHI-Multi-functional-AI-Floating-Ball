@@ -1,0 +1,924 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Snipaste Pin</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: transparent;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  }
+  .pin-shell {
+    position: fixed; inset: 28px;
+    border-radius: 8px;
+    box-shadow:
+      0 4px 10px rgba(45, 156, 219, 0.22),
+      0 10px 22px rgba(56, 189, 248, 0.14),
+      0 0 0 1px rgba(45, 156, 219, 0.36);
+    background: #ffffff;
+    overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+    cursor: grab;
+    transition: opacity 0.12s ease, box-shadow 0.15s ease, border-radius 0.15s ease;
+  }
+  .pin-shell.no-chrome {
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+  .pin-shell:active { cursor: grabbing; }
+  .pin-shell.annotating { cursor: crosshair; box-shadow: 0 6px 20px rgba(45, 156, 219, 0.32), 0 0 0 2px #2D9CDB; }
+  .pin-shell.click-through { box-shadow: 0 4px 16px rgba(56, 189, 248, 0.28), 0 0 0 1.5px rgba(56, 189, 248, 0.75); }
+
+  #pinCanvas {
+    width: 100%; height: 100%; display: block;
+    object-fit: contain;
+  }
+
+  /* 自动 OCR 悬停复制文字层 */
+  #ocrLayer {
+    position: absolute;
+    inset: 0;
+    z-index: 12;
+    pointer-events: none;
+  }
+  .ocr-line {
+    position: absolute;
+    pointer-events: auto;
+    cursor: text;
+    user-select: text;
+    -webkit-user-select: text;
+    color: transparent;
+    white-space: pre;
+    overflow: visible;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    border-radius: 3px;
+    border-bottom: 1.5px solid transparent;
+    transition: background 0.12s ease, border-color 0.12s ease;
+  }
+  .ocr-line::selection {
+    background: rgba(45, 156, 219, 0.38);
+    color: transparent;
+  }
+  .ocr-line:hover {
+    background: rgba(45, 156, 219, 0.18);
+    border-bottom-color: rgba(45, 156, 219, 0.85);
+  }
+  .ocr-line::after {
+    content: '复制';
+    position: absolute;
+    right: 0;
+    top: -18px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: #0284c7;
+    color: #ffffff;
+    font-size: 9.5px;
+    line-height: 1.3;
+    opacity: 0;
+    pointer-events: none;
+    white-space: nowrap;
+    transition: opacity 0.12s ease;
+  }
+  .ocr-line:hover::after {
+    opacity: 1;
+  }
+
+  /* 文本卡片与色卡视图 */
+  #textCard {
+    display: none; width: 100%; height: 100%;
+    padding: 14px 16px; overflow: auto;
+    background: #ffffff; color: #1e293b;
+    font-size: 13px; line-height: 1.55;
+    white-space: pre-wrap; word-break: break-word;
+    user-select: text; cursor: text;
+  }
+  #colorCard {
+    display: none; width: 100%; height: 100%;
+    flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    font-family: Consolas, monospace; font-size: 14px; font-weight: 700;
+  }
+
+  #badge {
+    position: fixed; top: 34px; right: 34px; z-index: 25;
+    padding: 2px 7px; border-radius: 999px;
+    background: rgba(15, 23, 42, 0.78); color: #f8fafc;
+    font-size: 10px; pointer-events: none; opacity: 0; transition: opacity 0.2s;
+  }
+  #badge.show { opacity: 1; }
+
+  /* 8向等比缩放热区 */
+  .rh { position: absolute; z-index: 20; }
+  .rh-n { top: 0; left: 8px; right: 8px; height: 6px; cursor: ns-resize; }
+  .rh-s { bottom: 0; left: 8px; right: 8px; height: 6px; cursor: ns-resize; }
+  .rh-w { left: 0; top: 8px; bottom: 8px; width: 6px; cursor: ew-resize; }
+  .rh-e { right: 0; top: 8px; bottom: 8px; width: 6px; cursor: ew-resize; }
+  .rh-nw { top: 0; left: 0; width: 10px; height: 10px; cursor: nwse-resize; }
+  .rh-ne { top: 0; right: 0; width: 10px; height: 10px; cursor: nesw-resize; }
+  .rh-sw { bottom: 0; left: 0; width: 10px; height: 10px; cursor: nesw-resize; }
+  .rh-se { bottom: 0; right: 0; width: 10px; height: 10px; cursor: nwse-resize; }
+</style>
+</head>
+<body>
+<div class="pin-shell" id="shell">
+  <canvas id="pinCanvas"></canvas>
+  <div id="ocrLayer"></div>
+  <div id="textCard"></div>
+  <div id="colorCard"><span id="colorLabel"></span></div>
+  <div class="rh rh-n" data-dir="n"></div>
+  <div class="rh rh-s" data-dir="s"></div>
+  <div class="rh rh-w" data-dir="w"></div>
+  <div class="rh rh-e" data-dir="e"></div>
+  <div class="rh rh-nw" data-dir="nw"></div>
+  <div class="rh rh-ne" data-dir="ne"></div>
+  <div class="rh rh-sw" data-dir="sw"></div>
+  <div class="rh rh-se" data-dir="se"></div>
+</div>
+
+<div id="badge"></div>
+<textarea id="textInput" rows="1" style="position:fixed;z-index:45;display:none;min-width:90px;min-height:26px;padding:3px 6px;border:1.5px dashed #2563eb;border-radius:4px;background:rgba(255,255,255,0.88);color:#ef4444;font-family:'Segoe UI',sans-serif;font-size:16px;font-weight:600;outline:none;resize:both;"></textarea>
+
+<script>
+(function() {
+  const { invoke } = window.__TAURI__.core;
+  const { listen } = window.__TAURI__.event;
+  const { getCurrentWebviewWindow } = window.__TAURI__.webviewWindow;
+  const { LogicalPosition, LogicalSize } = window.__TAURI__.dpi;
+  const appWin = getCurrentWebviewWindow();
+
+  const params = new URLSearchParams(location.search);
+  const pinId = params.get('id') || '';
+
+  const shell = document.getElementById('shell');
+  const canvas = document.getElementById('pinCanvas');
+  const ctx = canvas.getContext('2d');
+  const ocrLayer = document.getElementById('ocrLayer');
+  const textCard = document.getElementById('textCard');
+  const colorCard = document.getElementById('colorCard');
+  const colorLabel = document.getElementById('colorLabel');
+  const textInput = document.getElementById('textInput');
+  const badge = document.getElementById('badge');
+
+  let payload = null;
+  let baseImg = null;
+  let baseW = 300, baseH = 200;
+  let zoom = 1;
+  let rotDeg = 0;
+  let flipX = 1, flipY = 1;
+  let opacity = 1;
+  let isThumb = false;
+  let savedZoom = 1;
+  let annotating = false;
+  let doubleClickClose = true;
+  let noChrome = false;
+  const PAD2 = 56;
+  let annoTool = 'pen';
+  let strokeColor = '#ef4444';
+  let strokeWidth = 4;
+  let strokes = [];
+  let redoStack = [];
+  let drawing = null;
+
+  const offBase = document.createElement('canvas');
+  const offBaseCtx = offBase.getContext('2d');
+  const offMosaic = document.createElement('canvas');
+  const offBlur = document.createElement('canvas');
+  const offEffect = document.createElement('canvas');
+  const offEffectCtx = offEffect.getContext('2d');
+
+  function showBadge(txt) {
+    badge.textContent = txt;
+    badge.classList.add('show');
+    clearTimeout(showBadge._t);
+    showBadge._t = setTimeout(() => badge.classList.remove('show'), 1200);
+  }
+
+  function updateOcrVisibility() {
+    const show = !annotating && !isThumb && rotDeg === 0 && flipX === 1 && flipY === 1;
+    ocrLayer.style.display = show ? 'block' : 'none';
+  }
+
+  window.onClickThroughChanged = function(on) {
+    shell.classList.toggle('click-through', !!on);
+    showBadge(on ? '鼠标穿透已开启' : '鼠标穿透已关闭');
+  };
+
+  function ensureMosaic() {
+    if (offMosaic.width === offBase.width && offMosaic.height === offBase.height) return;
+    const cw = offBase.width, ch = offBase.height;
+    offMosaic.width = cw;
+    offMosaic.height = ch;
+    const mCtx = offMosaic.getContext('2d');
+    const mw = Math.max(1, Math.floor(cw / 10));
+    const mh = Math.max(1, Math.floor(ch / 10));
+    const tiny = document.createElement('canvas');
+    tiny.width = mw; tiny.height = mh;
+    tiny.getContext('2d').drawImage(offBase, 0, 0, mw, mh);
+    mCtx.imageSmoothingEnabled = false;
+    mCtx.drawImage(tiny, 0, 0, cw, ch);
+  }
+
+  function ensureBlur() {
+    if (offBlur.width === offBase.width && offBlur.height === offBase.height) return;
+    const cw = offBase.width, ch = offBase.height;
+    offBlur.width = cw;
+    offBlur.height = ch;
+    const bCtx = offBlur.getContext('2d');
+    bCtx.filter = 'blur(8px)';
+    bCtx.drawImage(offBase, 0, 0);
+    bCtx.filter = 'none';
+  }
+
+  function rebuildPixelEffects() {
+    if (!offEffect.width || !offEffect.height) return;
+    offEffectCtx.clearRect(0, 0, offEffect.width, offEffect.height);
+    for (const s of strokes) {
+      if (s.t === 'mosaic' || s.t === 'blur') {
+        if (s.t === 'mosaic') ensureMosaic();
+        else ensureBlur();
+        const src = s.t === 'mosaic' ? offMosaic : offBlur;
+        const r = Math.max(6, (s.w || 4) * 2.2);
+        for (const p of s.pts) {
+          offEffectCtx.save();
+          offEffectCtx.beginPath();
+          offEffectCtx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          offEffectCtx.clip();
+          offEffectCtx.drawImage(src, p.x - r, p.y - r, r * 2, r * 2, p.x - r, p.y - r, r * 2, r * 2);
+          offEffectCtx.restore();
+        }
+      } else if (s.t === 'eraser') {
+        const r = Math.max(6, (s.w || 4) * 2.2);
+        offEffectCtx.save();
+        offEffectCtx.globalCompositeOperation = 'destination-out';
+        for (const p of s.pts) {
+          offEffectCtx.beginPath();
+          offEffectCtx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          offEffectCtx.fill();
+        }
+        offEffectCtx.restore();
+      }
+    }
+  }
+
+  function redrawCanvas() {
+    if (!payload) return;
+    if (payload.kind === 'text' || payload.kind === 'color') return;
+    const swap = rotDeg % 180 !== 0;
+    const cw = swap ? baseH : baseW;
+    const ch = swap ? baseW : baseH;
+    canvas.width = cw;
+    canvas.height = ch;
+
+    offBase.width = cw;
+    offBase.height = ch;
+    offBaseCtx.save();
+    offBaseCtx.clearRect(0, 0, cw, ch);
+    if (payload.kind === 'whiteboard') {
+      offBaseCtx.fillStyle = '#ffffff';
+      offBaseCtx.fillRect(0, 0, cw, ch);
+    }
+    offBaseCtx.translate(cw / 2, ch / 2);
+    offBaseCtx.rotate((rotDeg * Math.PI) / 180);
+    offBaseCtx.scale(flipX, flipY);
+    if (baseImg) {
+      offBaseCtx.drawImage(baseImg, -baseW / 2, -baseH / 2, baseW, baseH);
+    }
+    offBaseCtx.restore();
+
+    if (offEffect.width !== cw || offEffect.height !== ch) {
+      offEffect.width = cw;
+      offEffect.height = ch;
+      offMosaic.width = 0;
+      offBlur.width = 0;
+      rebuildPixelEffects();
+    }
+
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.drawImage(offBase, 0, 0);
+    ctx.drawImage(offEffect, 0, 0);
+
+    const drawList = drawing ? [...strokes, drawing] : strokes;
+    for (const s of drawList) {
+      if (s.t === 'mosaic' || s.t === 'blur' || s.t === 'eraser') continue;
+      ctx.save();
+      ctx.strokeStyle = s.c || '#ef4444';
+      ctx.fillStyle = s.c || '#ef4444';
+      ctx.lineWidth = s.strokeW !== undefined ? s.strokeW : (s.w || 4);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      if (s.t === 'pen' || s.t === 'marker') {
+        if (s.t === 'marker') {
+          ctx.globalAlpha = 0.42;
+          ctx.lineWidth = (s.w || 4) * 2.6;
+        }
+        if (s.pts.length) {
+          ctx.beginPath();
+          ctx.moveTo(s.pts[0].x, s.pts[0].y);
+          for (let i = 1; i < s.pts.length; i++) ctx.lineTo(s.pts[i].x, s.pts[i].y);
+          ctx.stroke();
+        }
+      } else if (s.t === 'rect') {
+        ctx.strokeRect(s.x, s.y, s.w, s.h);
+      } else if (s.t === 'ellipse') {
+        ctx.beginPath();
+        ctx.ellipse(s.x + s.w / 2, s.y + s.h / 2, Math.abs(s.w / 2), Math.abs(s.h / 2), 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (s.t === 'line') {
+        ctx.beginPath();
+        ctx.moveTo(s.x1, s.y1);
+        ctx.lineTo(s.x2, s.y2);
+        ctx.stroke();
+      } else if (s.t === 'arrow') {
+        const dx = s.x2 - s.x1, dy = s.y2 - s.y1;
+        const len = Math.hypot(dx, dy);
+        if (len >= 2) {
+          const lw = s.w || 4;
+          const ux = dx / len, uy = dy / len;
+          const nx = -uy, ny = ux;
+          const headLen = Math.min(len * 0.65, Math.max(12, lw * 3.8));
+          const neckLen = headLen * 0.72;
+          const barbW = headLen * 0.42;
+          const tailHalf = Math.max(0.8, lw * 0.22);
+          const neckHalf = Math.max(1.8, lw * 0.72);
+          const neckX = s.x2 - ux * neckLen, neckY = s.y2 - uy * neckLen;
+          const baseHeadX = s.x2 - ux * headLen, baseHeadY = s.y2 - uy * headLen;
+          ctx.beginPath();
+          ctx.moveTo(s.x1 + nx * tailHalf, s.y1 + ny * tailHalf);
+          ctx.lineTo(neckX + nx * neckHalf, neckY + ny * neckHalf);
+          ctx.lineTo(baseHeadX + nx * barbW, baseHeadY + ny * barbW);
+          ctx.lineTo(s.x2, s.y2);
+          ctx.lineTo(baseHeadX - nx * barbW, baseHeadY - ny * barbW);
+          ctx.lineTo(neckX - nx * neckHalf, neckY - ny * neckHalf);
+          ctx.lineTo(s.x1 - nx * tailHalf, s.y1 - ny * tailHalf);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else if (s.t === 'text') {
+        const fs = Math.max(14, (s.w || 4) * 3 + 8);
+        ctx.font = `600 ${fs}px "Segoe UI", sans-serif`;
+        ctx.textBaseline = 'top';
+        (s.text || '').split('\n').forEach((line, idx) => {
+          ctx.fillText(line, s.x, s.y + idx * fs * 1.25);
+        });
+      }
+      ctx.restore();
+    }
+    updateOcrVisibility();
+  }
+
+  let lastOcrData = null;
+  let ocrDownState = null;
+
+  function updateOcrFontSizes() {
+    if (!lastOcrData || !lastOcrData.imageHeight) return;
+    const h = canvas.clientHeight || baseH;
+    const els = ocrLayer.querySelectorAll('.ocr-line');
+    els.forEach((el, idx) => {
+      const line = lastOcrData.lines[idx];
+      if (!line) return;
+      const pxH = (line.height / lastOcrData.imageHeight) * h;
+      el.style.fontSize = Math.max(10, Math.round(pxH * 0.78)) + 'px';
+    });
+  }
+
+  function renderOcrBoxes(ocr) {
+    ocrLayer.innerHTML = '';
+    lastOcrData = ocr;
+    if (!ocr || !ocr.lines || !ocr.imageWidth || !ocr.imageHeight) return;
+    for (const line of ocr.lines) {
+      const el = document.createElement('div');
+      el.className = 'ocr-line';
+      el.style.left = (line.x / ocr.imageWidth) * 100 + '%';
+      el.style.top = (line.y / ocr.imageHeight) * 100 + '%';
+      el.style.width = (line.width / ocr.imageWidth) * 100 + '%';
+      el.style.height = (line.height / ocr.imageHeight) * 100 + '%';
+      el.textContent = line.text;
+      el.title = '点击复制整行，或拖动划选任意文字（Alt+拖动可移动窗口）';
+      el.addEventListener('mousedown', (e) => {
+        if (e.button === 0 && !e.altKey) {
+          // 阻止冒泡到 shell，避免文字点选/划选触发窗口拖拽
+          e.stopPropagation();
+          pendingDrag = null;
+          dragSession = null;
+          ocrDownState = { x: e.clientX, y: e.clientY, lineText: line.text };
+        }
+      });
+      ocrLayer.appendChild(el);
+    }
+    updateOcrFontSizes();
+    updateOcrVisibility();
+  }
+
+  async function runAutoOcr() {
+    if (!payload || payload.kind !== 'image') return;
+    try {
+      const ocr = await invoke('snip_ocr_image', { dataUrl: payload.content });
+      renderOcrBoxes(ocr);
+    } catch (e) {
+      console.warn('[snip-pin] OCR skipped:', e);
+    }
+  }
+
+  async function syncWindowSize() {
+    const swap = rotDeg % 180 !== 0;
+    const refW = swap ? baseH : baseW;
+    const refH = swap ? baseW : baseH;
+    const targetW = isThumb ? 120 : Math.max(60, Math.round(refW * zoom));
+    const targetH = isThumb ? 90 : Math.max(60, Math.round(refH * zoom));
+    await appWin.setSize(new LogicalSize(targetW + PAD2, targetH + PAD2));
+    if (annotating) invoke('snip_show_pin_toolbar', { id: pinId }).catch(() => {});
+  }
+
+  let resizeSession = null;
+  let resizeRaf = 0;
+  let resizeApplying = false;
+  let pendingDrag = null;
+
+  async function startEdgeResize(dir, e) {
+    if (e.button !== 0 || isThumb || !payload) return;
+    e.stopPropagation();
+    e.preventDefault();
+    try {
+      const [scale, physPos, physSize] = await Promise.all([
+        appWin.scaleFactor(),
+        appWin.outerPosition(),
+        appWin.outerSize(),
+      ]);
+      const startPos = physPos.toLogical(scale);
+      const startSize = physSize.toLogical(scale);
+      const swap = rotDeg % 180 !== 0;
+      const refW = swap ? baseH : baseW;
+      const refH = swap ? baseW : baseH;
+      resizeSession = {
+        dir,
+        startX: e.screenX,
+        startY: e.screenY,
+        posX: startPos.x,
+        posY: startPos.y,
+        contentW: Math.max(60, startSize.width - PAD2),
+        contentH: Math.max(60, startSize.height - PAD2),
+        refW,
+        refH,
+        lastEv: e,
+      };
+    } catch {}
+  }
+
+  async function applyResizeFrame() {
+    resizeRaf = 0;
+    if (!resizeSession || resizeApplying) return;
+    const rs = resizeSession;
+    const ev = rs.lastEv;
+    resizeApplying = true;
+    try {
+      const dx = ev.screenX - rs.startX;
+      const dy = ev.screenY - rs.startY;
+      const hasN = rs.dir.includes('n');
+      const hasS = rs.dir.includes('s');
+      const hasW = rs.dir.includes('w');
+      const hasE = rs.dir.includes('e');
+
+      let nextW = rs.contentW;
+      let nextH = rs.contentH;
+
+      if (payload.kind === 'text') {
+        if (hasE) nextW = Math.max(120, rs.contentW + dx);
+        if (hasW) nextW = Math.max(120, rs.contentW - dx);
+        if (hasS) nextH = Math.max(60, rs.contentH + dy);
+        if (hasN) nextH = Math.max(60, rs.contentH - dy);
+      } else {
+        const aspect = rs.refW / rs.refH;
+        const candW = hasE ? rs.contentW + dx : (hasW ? rs.contentW - dx : rs.contentW);
+        const candH = hasS ? rs.contentH + dy : (hasN ? rs.contentH - dy : rs.contentH);
+        const useWidth = (hasE || hasW) && (!hasN && !hasS || Math.abs(dx) >= Math.abs(dy));
+        const rawZoom = useWidth ? (candW / rs.refW) : (candH / rs.refH);
+        const minZoom = Math.max(0.2, 60 / Math.min(rs.refW, rs.refH));
+        zoom = Math.max(minZoom, Math.min(4, rawZoom));
+        nextW = Math.max(60, Math.round(rs.refW * zoom));
+        nextH = Math.max(60, Math.round(nextW / aspect));
+        showBadge(`${Math.round(zoom * 100)}%`);
+      }
+
+      if (hasW || hasN) {
+        const nextX = hasW ? Math.round(rs.posX + (rs.contentW - nextW)) : rs.posX;
+        const nextY = hasN ? Math.round(rs.posY + (rs.contentH - nextH)) : rs.posY;
+        await appWin.setPosition(new LogicalPosition(nextX, nextY));
+      }
+      await appWin.setSize(new LogicalSize(Math.round(nextW + PAD2), Math.round(nextH + PAD2)));
+    } catch {} finally {
+      resizeApplying = false;
+    }
+  }
+
+  document.querySelectorAll('.rh').forEach(h => {
+    h.addEventListener('mousedown', (e) => startEdgeResize(h.getAttribute('data-dir'), e));
+  });
+
+  function toCanvasPoint(e) {
+    const r = canvas.getBoundingClientRect();
+    return {
+      x: ((e.clientX - r.left) / r.width) * canvas.width,
+      y: ((e.clientY - r.top) / r.height) * canvas.height,
+    };
+  }
+
+  shell.addEventListener('mousedown', (e) => {
+    invoke('snip_hide_pin_menu');
+    if (e.target.classList && e.target.classList.contains('rh')) return;
+    if (e.button === 1) {
+      e.preventDefault();
+      invoke('snip_close_pin', { id: pinId });
+      return;
+    }
+    if (e.button !== 0) return;
+
+    if (annotating) {
+      if (annoTool === 'text') {
+        commitPinText();
+        const pt = toCanvasPoint(e);
+        textInput.dataset.cx = String(pt.x);
+        textInput.dataset.cy = String(pt.y);
+        textInput.style.display = 'block';
+        textInput.style.left = e.clientX + 'px';
+        textInput.style.top = e.clientY + 'px';
+        textInput.style.color = strokeColor;
+        textInput.style.fontSize = Math.max(14, strokeWidth * 3 + 8) + 'px';
+        setTimeout(() => textInput.focus(), 10);
+        return;
+      }
+      const pt = toCanvasPoint(e);
+      if (annoTool === 'pen' || annoTool === 'marker' || annoTool === 'mosaic' || annoTool === 'blur' || annoTool === 'eraser') {
+        drawing = { t: annoTool, pts: [pt], c: strokeColor, w: strokeWidth };
+        if (annoTool === 'mosaic' || annoTool === 'blur' || annoTool === 'eraser') {
+          strokes.push(drawing);
+          rebuildPixelEffects();
+        }
+      } else if (annoTool === 'line' || annoTool === 'arrow') {
+        drawing = { t: annoTool, x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y, c: strokeColor, w: strokeWidth };
+      } else {
+        drawing = { t: annoTool, x: pt.x, y: pt.y, w: 0, h: 0, c: strokeColor, strokeW: strokeWidth };
+      }
+      return;
+    }
+
+    if (payload && payload.kind === 'text' && e.target === textCard && !e.altKey) {
+      const rect = textCard.getBoundingClientRect();
+      if (e.clientY - rect.top > 14) return;
+    }
+    pendingDrag = { cx: e.clientX, cy: e.clientY, sx: e.screenX, sy: e.screenY };
+  });
+
+  let dragSession = null;
+  let dragRaf = 0;
+  let dragApplying = false;
+
+  async function beginCustomDrag(pd, curEv) {
+    try {
+      const [sc, physPos] = await Promise.all([appWin.scaleFactor(), appWin.outerPosition()]);
+      const logPos = physPos.toLogical(sc);
+      dragSession = {
+        winX: logPos.x,
+        winY: logPos.y,
+        scrX: pd.sx,
+        scrY: pd.sy,
+        lastEv: curEv,
+      };
+    } catch {}
+  }
+
+  async function applyDragFrame() {
+    dragRaf = 0;
+    if (!dragSession || dragApplying) return;
+    dragApplying = true;
+    const ds = dragSession;
+    const ev = ds.lastEv;
+    try {
+      const nx = Math.round(ds.winX + (ev.screenX - ds.scrX));
+      const ny = Math.round(ds.winY + (ev.screenY - ds.scrY));
+      await appWin.setPosition(new LogicalPosition(nx, ny));
+      if (annotating) invoke('snip_show_pin_toolbar', { id: pinId }).catch(() => {});
+    } catch {} finally {
+      dragApplying = false;
+    }
+  }
+
+  window.addEventListener('mousemove', (e) => {
+    if ((e.buttons & 1) === 0 && (pendingDrag || dragSession || resizeSession)) {
+      pendingDrag = null;
+      dragSession = null;
+      resizeSession = null;
+      return;
+    }
+    if (resizeSession) {
+      resizeSession.lastEv = e;
+      if (!resizeRaf) resizeRaf = requestAnimationFrame(applyResizeFrame);
+      return;
+    }
+    if (dragSession) {
+      dragSession.lastEv = e;
+      if (!dragRaf) dragRaf = requestAnimationFrame(applyDragFrame);
+      return;
+    }
+    if (pendingDrag) {
+      if (Math.abs(e.clientX - pendingDrag.cx) > 4 || Math.abs(e.clientY - pendingDrag.cy) > 4) {
+        const pd = pendingDrag;
+        pendingDrag = null;
+        beginCustomDrag(pd, e);
+      }
+      return;
+    }
+    if (!annotating || !drawing) return;
+    const pt = toCanvasPoint(e);
+    if (drawing.pts) {
+      drawing.pts.push(pt);
+      if (drawing.t === 'mosaic' || drawing.t === 'blur' || drawing.t === 'eraser') {
+        rebuildPixelEffects();
+      }
+    } else if (drawing.t === 'line' || drawing.t === 'arrow') {
+      drawing.x2 = pt.x;
+      drawing.y2 = pt.y;
+    } else {
+      drawing.w = pt.x - drawing.x;
+      drawing.h = pt.y - drawing.y;
+    }
+    redrawCanvas();
+  });
+
+  window.addEventListener('blur', () => {
+    pendingDrag = null;
+    dragSession = null;
+    resizeSession = null;
+    ocrDownState = null;
+  });
+
+  window.addEventListener('resize', updateOcrFontSizes);
+
+  window.addEventListener('mouseup', async (e) => {
+    pendingDrag = null;
+    dragSession = null;
+    if (ocrDownState && e.button === 0) {
+      const st = ocrDownState;
+      ocrDownState = null;
+      const dist = Math.hypot(e.clientX - st.x, e.clientY - st.y);
+      if (dist <= 4) {
+        window.getSelection()?.removeAllRanges();
+        await invoke('snip_copy_text', { text: st.lineText });
+        const preview = st.lineText.length > 14 ? st.lineText.slice(0, 14) + '…' : st.lineText;
+        showBadge(`已复制: ${preview}`);
+      } else {
+        const selText = (window.getSelection()?.toString() || '').trim();
+        if (selText) {
+          await invoke('snip_copy_text', { text: selText });
+          const preview = selText.length > 14 ? selText.slice(0, 14) + '…' : selText;
+          showBadge(`已复制选中: ${preview}`);
+        }
+      }
+      return;
+    }
+    if (resizeSession) {
+      resizeSession = null;
+      return;
+    }
+    if (annotating && drawing) {
+      if (drawing.t !== 'mosaic' && drawing.t !== 'blur' && drawing.t !== 'eraser') {
+        strokes.push(drawing);
+      }
+      redoStack = [];
+      drawing = null;
+      redrawCanvas();
+    }
+  });
+
+  shell.addEventListener('dblclick', (e) => {
+    if (annotating) return;
+    if (payload && payload.kind === 'text' && e.target === textCard && !e.altKey) {
+      const rect = textCard.getBoundingClientRect();
+      if (e.clientY - rect.top > 14) return;
+    }
+    if (e.shiftKey) {
+      toggleThumb();
+    } else if (doubleClickClose) {
+      invoke('snip_close_pin', { id: pinId });
+    }
+  });
+
+  function toggleThumb() {
+    isThumb = !isThumb;
+    if (isThumb) {
+      savedZoom = zoom;
+      showBadge('缩略图模式');
+    } else {
+      zoom = savedZoom;
+      showBadge(`${Math.round(zoom * 100)}%`);
+    }
+    syncWindowSize();
+    updateOcrVisibility();
+  }
+
+  function commitPinText() {
+    if (textInput.style.display === 'none') return;
+    const val = textInput.value.trim();
+    const cx = parseFloat(textInput.dataset.cx || '0');
+    const cy = parseFloat(textInput.dataset.cy || '0');
+    textInput.style.display = 'none';
+    textInput.value = '';
+    if (val) {
+      strokes.push({ t: 'text', x: cx, y: cy, text: val, c: strokeColor, w: strokeWidth });
+      redoStack = [];
+      redrawCanvas();
+    }
+  }
+
+  function toggleAnnotate() {
+    if (payload && (payload.kind === 'text' || payload.kind === 'color')) return;
+    commitPinText();
+    annotating = !annotating;
+    shell.classList.toggle('annotating', annotating);
+    updateOcrVisibility();
+    if (annotating) {
+      invoke('snip_show_pin_toolbar', { id: pinId });
+    } else {
+      invoke('snip_hide_pin_toolbar');
+    }
+  }
+
+  window.addEventListener('wheel', (e) => {
+    if (e.ctrlKey) {
+      e.preventDefault();
+      opacity = Math.max(0.15, Math.min(1, opacity + (e.deltaY < 0 ? 0.08 : -0.08)));
+      shell.style.opacity = String(opacity);
+      showBadge(`透明度 ${Math.round(opacity * 100)}%`);
+    } else if (!isThumb) {
+      e.preventDefault();
+      zoom = Math.max(0.2, Math.min(4, zoom + (e.deltaY < 0 ? 0.1 : -0.1)));
+      syncWindowSize();
+      showBadge(`${Math.round(zoom * 100)}%`);
+    }
+  }, { passive: false });
+
+  async function copyPin() {
+    if (!payload) return;
+    const selText = (window.getSelection()?.toString() || '').trim();
+    if (selText) {
+      await invoke('snip_copy_text', { text: selText });
+      showBadge('已复制选中文字');
+      return;
+    }
+    if (payload.kind === 'text' || payload.kind === 'color') {
+      await invoke('snip_copy_text', { text: payload.content });
+      showBadge('已复制文本');
+      return;
+    }
+    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    let bin = '';
+    const bytes = imgData.data;
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    await invoke('snip_copy_image', { rgbaBase64: btoa(bin), width: canvas.width, height: canvas.height });
+    showBadge('已复制到剪贴板');
+  }
+
+  async function savePin() {
+    if (!payload || payload.kind === 'text' || payload.kind === 'color') return;
+    const saved = await invoke('snip_save_image', { pngDataUrl: canvas.toDataURL('image/png') });
+    showBadge('已保存: ' + saved.split('\\').pop());
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (document.activeElement === textInput) {
+      if (e.key === 'Escape') { textInput.style.display = 'none'; textInput.value = ''; }
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commitPinText(); }
+      return;
+    }
+    if (e.key === 'Escape') { invoke('snip_close_pin', { id: pinId }); return; }
+    if (e.key === ' ') { e.preventDefault(); toggleAnnotate(); return; }
+    if (e.key === '1') { rotDeg = (rotDeg + 270) % 360; redrawCanvas(); syncWindowSize(); return; }
+    if (e.key === '2') { rotDeg = (rotDeg + 90) % 360; redrawCanvas(); syncWindowSize(); return; }
+    if (e.key === '3') { flipX *= -1; redrawCanvas(); return; }
+    if (e.key === '4') { flipY *= -1; redrawCanvas(); return; }
+    if (e.key === '+' || e.key === '=') { zoom = Math.min(4, zoom + 0.1); syncWindowSize(); showBadge(`${Math.round(zoom * 100)}%`); return; }
+    if (e.key === '-') { zoom = Math.max(0.2, zoom - 0.1); syncWindowSize(); showBadge(`${Math.round(zoom * 100)}%`); return; }
+    if (e.ctrlKey && (e.key === 'c' || e.key === 'C')) { e.preventDefault(); copyPin(); return; }
+    if (e.ctrlKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); savePin(); return; }
+    if (e.ctrlKey && (e.key === 'z' || e.key === 'Z') && annotating) {
+      if (strokes.length > 0) { redoStack.push(strokes.pop()); rebuildPixelEffects(); redrawCanvas(); }
+      return;
+    }
+    if (e.ctrlKey && (e.key === 'y' || e.key === 'Y') && annotating) {
+      if (redoStack.length > 0) { strokes.push(redoStack.pop()); rebuildPixelEffects(); redrawCanvas(); }
+    }
+  });
+
+  window.handlePinToolbarAction = function(p) {
+    if (!p) return;
+    if (p.type === 'tool') { commitPinText(); annoTool = p.value; }
+    else if (p.type === 'color') { strokeColor = p.value; }
+    else if (p.type === 'size') { strokeWidth = p.value; }
+    else if (p.type === 'undo') {
+      if (strokes.length > 0) { redoStack.push(strokes.pop()); rebuildPixelEffects(); redrawCanvas(); }
+    } else if (p.type === 'redo') {
+      if (redoStack.length > 0) { strokes.push(redoStack.pop()); rebuildPixelEffects(); redrawCanvas(); }
+    } else if (p.type === 'save') { commitPinText(); savePin(); }
+    else if (p.type === 'copy') { commitPinText(); copyPin(); }
+    else if (p.type === 'done') { toggleAnnotate(); }
+  };
+
+  window.handlePinMenuAction = function(act) {
+    if (act === 'copy') copyPin();
+    else if (act === 'save') savePin();
+    else if (act === 'annotate') toggleAnnotate();
+    else if (act === 'rotate') { rotDeg = (rotDeg + 90) % 360; redrawCanvas(); syncWindowSize(); }
+    else if (act === 'flipX') { flipX *= -1; redrawCanvas(); }
+    else if (act === 'thumb') toggleThumb();
+    else if (act === 'toggleChrome') {
+      noChrome = !noChrome;
+      shell.classList.toggle('no-chrome', noChrome);
+      showBadge(noChrome ? '已关闭阴影与边框' : '已显示阴影与边框');
+    }
+  };
+
+  window.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    const isTextOrColor = !!(payload && (payload.kind === 'text' || payload.kind === 'color'));
+    invoke('snip_show_pin_menu', {
+      id: pinId,
+      annotating,
+      isThumb,
+      isTextOrColor,
+      noChrome,
+    });
+  });
+
+  (async function init() {
+    try {
+      const prefs = await invoke('snip_get_preferences');
+      if (prefs && typeof prefs.doubleClickClose === 'boolean') {
+        doubleClickClose = prefs.doubleClickClose;
+      }
+      listen('snip-prefs-changed', (ev) => {
+        if (ev.payload && typeof ev.payload.doubleClickClose === 'boolean') {
+          doubleClickClose = ev.payload.doubleClickClose;
+        }
+      });
+    } catch {}
+    payload = await invoke('snip_get_pin_data', { id: pinId });
+    if (!payload) return;
+    baseW = payload.width || 300;
+    baseH = payload.height || 200;
+
+    function revealPin() {
+      requestAnimationFrame(() => {
+        invoke('snip_show_pin', { id: pinId }).catch(() => {});
+      });
+    }
+
+    if (payload.kind === 'text') {
+      canvas.style.display = 'none';
+      textCard.style.display = 'block';
+      textCard.textContent = payload.content;
+      revealPin();
+    } else if (payload.kind === 'color') {
+      canvas.style.display = 'none';
+      colorCard.style.display = 'flex';
+      colorCard.style.background = payload.content;
+      colorLabel.textContent = payload.content;
+      colorLabel.style.color = '#ffffff';
+      colorLabel.style.textShadow = '0 1px 4px rgba(0,0,0,0.6)';
+      revealPin();
+    } else if (payload.kind === 'whiteboard') {
+      redrawCanvas();
+      revealPin();
+    } else {
+      baseImg = new Image();
+      baseImg.onload = () => {
+        const nw = baseImg.naturalWidth || baseImg.width;
+        const nh = baseImg.naturalHeight || baseImg.height;
+        if (nw > 0 && nh > 0) {
+          const maxW = 560, maxH = 460;
+          const ratio = Math.min(1, maxW / nw, maxH / nh);
+          const fitW = Math.max(120, Math.round(nw * ratio));
+          const fitH = Math.max(80, Math.round(nh * ratio));
+          if (payload.width === 420 && payload.height === 300) {
+            baseW = fitW;
+            baseH = fitH;
+            syncWindowSize();
+          } else {
+            baseW = payload.width || fitW;
+            baseH = payload.height || fitH;
+          }
+        }
+        redrawCanvas();
+        revealPin();
+        runAutoOcr();
+      };
+      baseImg.src = payload.content;
+    }
+  })();
+})();
+</script>
+</body>
+</html>

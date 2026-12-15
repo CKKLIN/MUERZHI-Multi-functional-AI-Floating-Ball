@@ -38,6 +38,8 @@ body.expanded .arc-item{opacity:1;transform:scale(1) rotate(0deg);pointer-events
 /* 莫兰迪专属花瓣底色与 Hover 微色调 */
 .arc-item.theme-record{fill:url(#cardGrad_record)}
 .arc-item.theme-record:hover{fill:url(#cardGradHover_record)}
+.arc-item.theme-snip{fill:url(#cardGrad_snip)}
+.arc-item.theme-snip:hover{fill:url(#cardGradHover_snip)}
 .arc-item.theme-ai{fill:url(#cardGrad_ai)}
 .arc-item.theme-ai:hover{fill:url(#cardGradHover_ai)}
 .arc-item.theme-todo{fill:url(#cardGrad_todo)}
@@ -65,6 +67,7 @@ body.expanded .arc-shadow{opacity:1;transform:scale(1) rotate(0deg)}
 body.expanded .arc-label{opacity:1;transform:scale(1)}
 .arc-label .icon{font-size:15px;fill:#567CE0;font-weight:700;filter:drop-shadow(0 1px 0 rgba(255,255,255,0.55))}
 .arc-label.theme-record .icon{fill:#DF6478}
+.arc-label.theme-snip .icon{fill:#2D9CDB}
 .arc-label.theme-ai .icon{fill:#2FA68C}
 .arc-label.theme-todo .icon{fill:#567CE0}
 .arc-label.theme-tools .icon{fill:#DF8E42}
@@ -254,6 +257,8 @@ function ensureMenu(){
   // 清透马卡龙菜单专属渐变：底色微白过渡，Hover 呈现清透专属调
   defs.appendChild(makeGradient('cardGrad_record', '#ffffff', '#FDECEF'))
   defs.appendChild(makeGradient('cardGradHover_record', '#fff5f7', '#F7D0D7'))
+  defs.appendChild(makeGradient('cardGrad_snip', '#ffffff', '#E6F4FD'))
+  defs.appendChild(makeGradient('cardGradHover_snip', '#f0f8ff', '#C5E4FA'))
   defs.appendChild(makeGradient('cardGrad_ai', '#ffffff', '#E7F7F3'))
   defs.appendChild(makeGradient('cardGradHover_ai', '#f2fbf8', '#C6EBE2'))
   defs.appendChild(makeGradient('cardGrad_todo', '#ffffff', '#EBF0FD'))

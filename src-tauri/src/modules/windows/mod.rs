@@ -256,6 +256,7 @@ pub fn open_or_focus(app: &tauri::AppHandle, label: &str, hash_route: &str) {
     log::info!("open_or_focus: {label} 不存在 → 按需创建（route={hash_route}）");
     let (title, size, resizable, skip_taskbar) = match label {
         "ai" => ("AI 助手", (480.0, 540.0), true, false),
+        "snipaste" => ("截图贴图", (540.0, 580.0), true, false),
         "settings" => ("设置", (420.0, 480.0), true, false),
         "todo" => ("待办便签", (420.0, 520.0), true, false),
         "tools" => ("自定义工具箱", (540.0, 480.0), true, false),

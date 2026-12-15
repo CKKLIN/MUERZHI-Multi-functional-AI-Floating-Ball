@@ -12,13 +12,14 @@ const openAtLogin = ref(false)
 const locale = ref<AppLocale>('zh')
 const theme = ref<AppTheme>(getTheme())
 const menuItems = ref<Record<BallMenuKey, boolean>>({
-  record: true, ai: true, todo: true, tools: true, settings: true,
+  record: true, snip: true, ai: true, todo: true, tools: true, settings: true,
 })
 const loading = ref(true)
 
 /** 悬浮球菜单开关清单（key 与主进程 MENU_CATALOG / 设置 menuItems 一致）；label 走 i18n */
 const BALL_MENUS: { key: BallMenuKey; labelKey: string }[] = [
   { key: 'record', labelKey: 'ball.menu.record' },
+  { key: 'snip', labelKey: 'ball.menu.snip' },
   { key: 'ai', labelKey: 'ball.menu.ai' },
   { key: 'todo', labelKey: 'ball.menu.todo' },
   { key: 'tools', labelKey: 'ball.menu.tools' },

@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
-pub const MENU_KEYS: [&str; 5] = ["record", "ai", "todo", "tools", "settings"];
+pub const MENU_KEYS: [&str; 6] = ["record", "snip", "ai", "todo", "tools", "settings"];
 
 /// 设置文件目录：dev 态（cargo 调试运行）放项目根（src-tauri 的上级），
 /// 打包态放 userData —— 与 Electron 版 dev/prod 分轨完全一致

@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Snipaste Pin Menu</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: transparent;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  }
+  .menu-panel {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 5px;
+    border-radius: 8px;
+    background: #ffffff;
+    border: 1px solid rgba(15, 23, 42, 0.14);
+    box-shadow: none;
+    font-size: 12px;
+    color: #1e293b;
+  }
+  .ctx-item {
+    padding: 6px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .ctx-item:hover { background: rgba(59, 130, 246, 0.12); color: #1d4ed8; }
+  .ctx-item.danger:hover { background: rgba(239, 68, 68, 0.12); color: #dc2626; }
+  .ctx-item.disabled { opacity: 0.42; pointer-events: none; }
+  .ctx-sep { height: 1px; background: rgba(15, 23, 42, 0.08); margin: 4px 2px; }
+  .ctx-key { font-size: 10px; color: #94a3b8; flex-shrink: 0; }
+</style>
+</head>
+<body>
+<div class="menu-panel" id="panel">
+  <div class="ctx-item" data-act="copy"><span>复制内容</span><span class="ctx-key">Ctrl+C</span></div>
+  <div class="ctx-item" data-act="save" data-img-only="1"><span>保存到桌面</span><span class="ctx-key">Ctrl+S</span></div>
+  <div class="ctx-sep"></div>
+  <div class="ctx-item" data-act="annotate" data-img-only="1"><span id="lblAnno">显示工具栏</span><span class="ctx-key">Space</span></div>
+  <div class="ctx-item" data-act="rotate" data-img-only="1"><span>顺时针旋转 90°</span><span class="ctx-key">2</span></div>
+  <div class="ctx-item" data-act="flipX" data-img-only="1"><span>水平镜像</span><span class="ctx-key">3</span></div>
+  <div class="ctx-item" data-act="thumb"><span id="lblThumb">缩略图模式</span><span class="ctx-key">Shift+双击</span></div>
+  <div class="ctx-item" data-act="toggleChrome"><span id="lblChrome">隐藏阴影边框</span><span class="ctx-key">外观</span></div>
+  <div class="ctx-item" data-act="through"><span>开启鼠标穿透</span><span class="ctx-key">穿透</span></div>
+  <div class="ctx-sep"></div>
+  <div class="ctx-item" data-act="hide"><span>隐藏贴图</span><span class="ctx-key">托盘恢复</span></div>
+  <div class="ctx-item danger" data-act="close"><span>关闭贴图</span><span class="ctx-key">双击 / 中键</span></div>
+</div>
+
+<script>
+(function() {
+  const { invoke } = window.__TAURI__.core;
+  let currentId = '';
+
+  function applyState(st) {
+    if (!st) return;
+    currentId = st.id || '';
+    document.getElementById('lblAnno').textContent = st.annotating ? '隐藏工具栏' : '显示工具栏';
+    document.getElementById('lblThumb').textContent = st.isThumb ? '还原原图尺寸' : '缩略图模式';
+    document.getElementById('lblChrome').textContent = st.noChrome ? '显示阴影边框' : '隐藏阴影边框';
+    document.querySelectorAll('[data-img-only="1"]').forEach(el => {
+      el.classList.toggle('disabled', !!st.isTextOrColor);
+    });
+  }
+
+  window.updatePinMenuState = applyState;
+
+  document.querySelectorAll('.ctx-item').forEach(el => {
+    el.addEventListener('click', async () => {
+      const act = el.getAttribute('data-act');
+      if (!currentId || !act) return;
+      await invoke('snip_pin_menu_action', { id: currentId, action: act });
+    });
+  });
+
+  window.addEventListener('blur', () => {
+    invoke('snip_hide_pin_menu');
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      invoke('snip_hide_pin_menu');
+    }
+  });
+
+  window.addEventListener('contextmenu', e => e.preventDefault());
+
+  invoke('snip_get_pin_menu_state').then(applyState).catch(() => {});
+})();
+</script>
+</body>
+</html>

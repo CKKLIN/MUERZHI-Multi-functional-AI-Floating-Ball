@@ -9,7 +9,7 @@ const props = withDefaults(
   defineProps<{
     title?: string
     glass?: boolean
-    accent?: 'record' | 'ai' | 'todo' | 'tools' | 'settings'
+    accent?: 'record' | 'snip' | 'ai' | 'todo' | 'tools' | 'settings'
   }>(),
   {
     title: 'MUERZHI',
@@ -312,6 +312,13 @@ onMounted(async () => {
   --glass-canvas-bg: linear-gradient(155deg, #f3f0fa 0%, #eae5f5 50%, #f1edf9 100%);
   --glass-orb-1: radial-gradient(circle, rgba(139, 121, 173, 0.4) 0%, rgba(170, 153, 201, 0.14) 58%, transparent 100%);
   --glass-orb-2: radial-gradient(circle, rgba(170, 153, 201, 0.36) 0%, rgba(196, 181, 253, 0.14) 58%, transparent 100%);
+}
+
+/* 截图贴图窗口：清透天蓝（与悬浮球 snip 花瓣 #2D9CDB 对齐） */
+.layout.is-glass.accent-snip {
+  --glass-canvas-bg: linear-gradient(155deg, #edf7fd 0%, #e1f1fb 50%, #ebf5fc 100%);
+  --glass-orb-1: radial-gradient(circle, rgba(45, 156, 219, 0.36) 0%, rgba(103, 194, 245, 0.14) 58%, transparent 100%);
+  --glass-orb-2: radial-gradient(circle, rgba(56, 189, 248, 0.34) 0%, rgba(147, 219, 252, 0.14) 58%, transparent 100%);
 }
 
 .layout.is-glass.is-maximized {

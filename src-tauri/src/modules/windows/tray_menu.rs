@@ -55,6 +55,13 @@ pub async fn tray_menu_action(
             use tauri::Emitter;
             let _ = app.emit("on-floating-ball-action", "record");
         }
+        "snip" => {
+            log::info!("Tray menu action: snip");
+            let handle = app.clone();
+            tauri::async_runtime::spawn(async move {
+                crate::modules::windows::open_or_focus(&handle, "snipaste", "/snipaste");
+            });
+        }
         "ai" => {
             log::info!("Tray menu action: ai");
             let handle = app.clone();

@@ -24,7 +24,7 @@ export interface CaptureSource {
   thumbnail: string
 }
 
-export type BallMenuKey = 'record' | 'ai' | 'todo' | 'tools' | 'settings'
+export type BallMenuKey = 'record' | 'snip' | 'ai' | 'todo' | 'tools' | 'settings'
 export type AppLocale = 'zh' | 'en'
 export type AppTheme = 'glass' | 'classic'
 
