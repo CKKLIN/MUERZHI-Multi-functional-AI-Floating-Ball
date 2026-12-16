@@ -11,6 +11,8 @@ const alwaysOnTop = ref(true)
 const openAtLogin = ref(false)
 const locale = ref<AppLocale>('zh')
 const theme = ref<AppTheme>(getTheme())
+const ballBorderRadius = ref(50)
+const appVersion = ref('')
 const menuItems = ref<Record<BallMenuKey, boolean>>({
   record: true, snip: true, ai: true, todo: true, tools: true, settings: true,
 })
@@ -28,13 +30,18 @@ const BALL_MENUS: { key: BallMenuKey; labelKey: string }[] = [
 
 async function loadSettings() {
   try {
-    const s = await window.muerzhiAPI.getFloatingBallSettings()
+    const [s, ver] = await Promise.all([
+      window.muerzhiAPI.getFloatingBallSettings(),
+      window.muerzhiAPI.getAppVersion().catch(() => ''),
+    ])
+    if (ver) appVersion.value = ver
     visible.value = s.visible
     alwaysOnTop.value = s.alwaysOnTop
     openAtLogin.value = s.openAtLogin
     locale.value = s.locale ?? 'zh'
     theme.value = s.theme === 'classic' ? 'classic' : 'glass'
     setLocalTheme(theme.value)
+    ballBorderRadius.value = typeof s.ballBorderRadius === 'number' ? Math.round(s.ballBorderRadius) : 50
     menuItems.value = s.menuItems
   } catch (e) {
     console.error('[FloatingBallSettingsPanel] loadSettings error:', e)
@@ -125,6 +132,37 @@ async function toggleMenuItem(key: BallMenuKey) {
   }
 }
 
+let radiusTimer: ReturnType<typeof setTimeout> | null = null
+function pushBorderRadius(val: number) {
+  const patch: Record<string, unknown> = { ballBorderRadius: val }
+  if (!visible.value) {
+    visible.value = true
+    patch.visible = true
+  }
+  window.muerzhiAPI.setFloatingBallSettings(patch).catch((e) => {
+    console.error('[FloatingBallSettingsPanel] setBorderRadius error:', e)
+  })
+}
+
+function onBorderRadiusInput(e: Event) {
+  const val = Math.max(0, Math.min(50, Number((e.target as HTMLInputElement).value)))
+  ballBorderRadius.value = val
+  if (!radiusTimer) {
+    radiusTimer = setTimeout(() => {
+      radiusTimer = null
+      pushBorderRadius(ballBorderRadius.value)
+    }, 45)
+  }
+}
+
+function onBorderRadiusCommit() {
+  if (radiusTimer) {
+    clearTimeout(radiusTimer)
+    radiusTimer = null
+  }
+  pushBorderRadius(ballBorderRadius.value)
+}
+
 async function resetPosition() {
   try {
     await window.muerzhiAPI.resetFloatingBallPosition()
@@ -179,6 +217,25 @@ onMounted(loadSettings)
           <div class="glass-row" v-tip="t('settings.ball.resetPosDesc')">
             <span class="glass-label">{{ t('settings.ball.resetPos') }}</span>
             <button class="glass-pill-btn" @click="resetPosition">{{ t('common.reset') }}</button>
+          </div>
+
+          <div class="glass-row" v-tip="t('settings.ball.borderRadiusDesc')">
+            <span class="glass-label">{{ t('settings.ball.borderRadius') }}</span>
+            <div class="glass-slider-wrap">
+              <span class="glass-slider-tag">{{ t('settings.ball.shapeSquare') }}</span>
+              <input
+                type="range"
+                min="0"
+                max="50"
+                step="1"
+                :value="ballBorderRadius"
+                @input="onBorderRadiusInput"
+                @change="onBorderRadiusCommit"
+                class="glass-slider"
+              />
+              <span class="glass-slider-tag">{{ t('settings.ball.shapeCircle') }}</span>
+              <span class="glass-slider-val">{{ ballBorderRadius }}%</span>
+            </div>
           </div>
 
           <div class="glass-divider"></div>
@@ -268,7 +325,13 @@ onMounted(loadSettings)
               <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>
             </svg>
           </span>
-          <span class="glass-about-name">{{ t('settings.about.appName') }}</span>
+          <span class="glass-about-text">
+            <span class="glass-about-name">
+              {{ t('settings.about.appName') }}
+              <span v-if="appVersion" class="glass-about-ver">v{{ appVersion }}</span>
+            </span>
+            <span class="glass-about-dev">{{ t('settings.about.author') }}</span>
+          </span>
         </span>
         <span class="glass-about-link">GitHub ↗</span>
       </button>
@@ -459,6 +522,61 @@ onMounted(loadSettings)
   transform: scale(0.97);
 }
 
+/* 圆角滑动条 */
+.glass-slider-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.glass-slider-tag {
+  font-size: 11px;
+  color: rgba(58, 62, 82, 0.7);
+  user-select: none;
+}
+
+.glass-slider-val {
+  min-width: 30px;
+  text-align: right;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--glass-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.glass-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 96px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(120, 126, 150, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08);
+  outline: none;
+  cursor: pointer;
+}
+
+.glass-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--glass-accent-grad);
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    0 2px 6px var(--glass-accent-glow),
+    inset 0 1px 1px rgba(255, 255, 255, 0.45);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+.glass-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
 /* 菜单开关胶囊 */
 .glass-chips {
   display: flex;
@@ -472,7 +590,7 @@ onMounted(loadSettings)
   justify-content: center;
   height: 26px;
   padding: 0 11px;
-  border-radius: 999px;
+  border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.72);
   background: rgba(255, 255, 255, 0.48);
   color: rgba(58, 62, 82, 0.78);
@@ -506,6 +624,11 @@ onMounted(loadSettings)
 .glass-chip-record.on {
   background: linear-gradient(135deg, rgba(242, 136, 153, 0.92), rgba(223, 100, 120, 0.92));
   box-shadow: 0 3px 10px rgba(223, 100, 120, 0.28), inset 0 1px 1px rgba(255, 255, 255, 0.48);
+}
+
+.glass-chip-snip.on {
+  background: linear-gradient(135deg, rgba(86, 184, 238, 0.92), rgba(45, 156, 219, 0.92));
+  box-shadow: 0 3px 10px rgba(45, 156, 219, 0.28), inset 0 1px 1px rgba(255, 255, 255, 0.48);
 }
 
 .glass-chip-ai.on {
@@ -625,10 +748,38 @@ onMounted(loadSettings)
   box-shadow: 0 2px 6px var(--glass-accent-glow);
 }
 
+.glass-about-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
 .glass-about-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 12px;
-  font-weight: 500;
-  color: rgba(34, 36, 52, 0.85);
+  font-weight: 600;
+  color: rgba(34, 36, 52, 0.88);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.glass-about-ver {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: rgba(139, 121, 173, 0.16);
+  color: var(--glass-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.glass-about-dev {
+  font-size: 10.5px;
+  color: rgba(58, 62, 82, 0.68);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

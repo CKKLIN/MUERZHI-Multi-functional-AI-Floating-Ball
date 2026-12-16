@@ -45,7 +45,7 @@ function addOrSwitchTab(tool: CustomToolItem) {
       name: tool.name || tool.fileName,
       icon: tool.icon,
       relativePath: tool.relativePath,
-      toolUrl: tool.isBuiltin ? '' : computeToolUrl(tool),
+      toolUrl: tool.relativePath === 'builtin://anti-revoke' ? '' : computeToolUrl(tool),
       isBuiltin: !!tool.isBuiltin,
       refreshKey: Date.now(),
     }
@@ -81,7 +81,7 @@ function closeTab(id: string, e?: MouseEvent) {
 
 function refreshCurrentTab() {
   if (!activeTab.value) return
-  if (activeTab.value.isBuiltin) {
+  if (activeTab.value.relativePath === 'builtin://anti-revoke') {
     activeTab.value.refreshKey = Date.now()
     return
   }
@@ -134,7 +134,7 @@ const handleWindowFocus = async () => {
 function isKnownToolIframeWindow(win: MessageEventSource | null): win is Window {
   if (!win) return false
   for (const tab of tabs.value) {
-    if (tab.isBuiltin) continue
+    if (tab.relativePath === 'builtin://anti-revoke') continue
     const iframe = document.getElementById(`iframe-${tab.id}`) as HTMLIFrameElement | null
     if (iframe && iframe.contentWindow === win) {
       return true

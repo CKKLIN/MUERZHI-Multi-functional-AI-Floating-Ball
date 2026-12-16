@@ -14,6 +14,19 @@ let arrow: HTMLSpanElement | null = null
 let text: HTMLSpanElement | null = null
 let showTimer: ReturnType<typeof setTimeout> | null = null
 let shownFor: HTMLElement | null = null
+// 按钮提示有效期（Unix 毫秒时间戳）：新装 3 天、更新 1 天；到期后不再弹出
+let tipExpiresAt = Number.POSITIVE_INFINITY
+
+export function setTipExpiresAt(ts?: number): void {
+  if (typeof ts === 'number' && Number.isFinite(ts)) {
+    tipExpiresAt = ts
+    if (!isTipActive() && (shownFor || showTimer)) hide()
+  }
+}
+
+function isTipActive(): boolean {
+  return Date.now() < tipExpiresAt
+}
 
 function ensureBubble(): HTMLDivElement {
   if (bubble) return bubble
@@ -95,6 +108,10 @@ function refreshIfShown(el: HTMLElement, value: string, force?: 'above' | 'below
     clearTimeout(showTimer)
     showTimer = null
   }
+  if (!isTipActive()) {
+    hide()
+    return
+  }
   if (value) show(el, value, force)
 }
 
@@ -112,7 +129,7 @@ export const vTip: Directive<HTMLElement, string> = {
     e.__tipValue = binding.value
     e.__tipForce = binding.modifiers.below ? 'below' : binding.modifiers.above ? 'above' : undefined
     e.__tipEnter = () => {
-      if (e.__tipValue) scheduleShow(el, e.__tipValue, e.__tipForce)
+      if (e.__tipValue && isTipActive()) scheduleShow(el, e.__tipValue, e.__tipForce)
     }
     e.__tipLeave = () => {
       if (shownFor === el || showTimer) hide()

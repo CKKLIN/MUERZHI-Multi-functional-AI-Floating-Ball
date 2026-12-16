@@ -181,7 +181,7 @@ onUnmounted(() => {
         <!-- 使用指南按钮（引导用户） -->
         <button
           class="action-btn guide-btn"
-          :title="t('customTools.help')"
+          v-tip="t('customTools.help')"
           @click.stop="showHelpModal = true"
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -196,7 +196,7 @@ onUnmounted(() => {
         <button
           class="action-btn icon-btn"
           :class="{ rotating: refreshing }"
-          :title="t('customTools.refresh')"
+          v-tip="t('customTools.refresh')"
           @click="loadTools"
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -207,7 +207,7 @@ onUnmounted(() => {
         <!-- 打开文件夹按钮 -->
         <button
           class="action-btn highlight-btn"
-          :title="t('customTools.openDir')"
+          v-tip="t('customTools.openDir')"
           @click="openToolsDir"
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -268,7 +268,7 @@ onUnmounted(() => {
           <button
             v-if="!item.isBuiltin"
             class="app-more-btn"
-            title="更多管理选项"
+            v-tip="'更多管理选项'"
             @click.stop="toggleMenu(item.id, $event)"
           >
             <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">

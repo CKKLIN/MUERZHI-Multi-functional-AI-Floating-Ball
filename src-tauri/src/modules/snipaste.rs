@@ -12,7 +12,7 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder,
 };
 
-const MAX_HISTORY: usize = 20;
+const MAX_HISTORY: usize = 8;
 const SHORTCUTS_FILE: &str = "snip-settings.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -120,17 +120,27 @@ fn default_true() -> bool {
     true
 }
 
+fn default_save_mode() -> String {
+    "default".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SnipPreferences {
     #[serde(default = "default_true")]
     pub double_click_close: bool,
+    #[serde(default = "default_save_mode")]
+    pub save_mode: String, // "default" | "ask"
+    #[serde(default)]
+    pub save_dir: String,
 }
 
 impl Default for SnipPreferences {
     fn default() -> Self {
         Self {
             double_click_close: true,
+            save_mode: default_save_mode(),
+            save_dir: String::new(),
         }
     }
 }
@@ -142,6 +152,10 @@ struct SnipSettingsFile {
     pub shortcuts: SnipShortcuts,
     #[serde(default = "default_true")]
     pub double_click_close: bool,
+    #[serde(default = "default_save_mode")]
+    pub save_mode: String,
+    #[serde(default)]
+    pub save_dir: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -828,6 +842,20 @@ mod win32_helper {
     }
 }
 
+pub(crate) fn enumerate_all_ui_rects_global() -> Vec<SnipWindowRect> {
+    win32_helper::enumerate_all_ui_rects_global()
+}
+
+pub(crate) fn clip_rects_to_monitor(
+    global_rects: &[SnipWindowRect],
+    mon_x: i32,
+    mon_y: i32,
+    mon_w: i32,
+    mon_h: i32,
+) -> Vec<SnipWindowRect> {
+    win32_helper::clip_rects_to_monitor(global_rects, mon_x, mon_y, mon_w, mon_h)
+}
+
 // ===== 自定义全局快捷键管理 =====
 
 fn load_settings_file(app: &AppHandle) -> SnipSettingsFile {
@@ -862,16 +890,50 @@ pub fn snip_get_preferences(app: AppHandle) -> SnipPreferences {
     let file = load_settings_file(&app);
     SnipPreferences {
         double_click_close: file.double_click_close,
+        save_mode: if file.save_mode == "ask" {
+            "ask".to_string()
+        } else {
+            "default".to_string()
+        },
+        save_dir: file.save_dir,
     }
 }
 
 #[tauri::command]
-pub fn snip_set_preferences(app: AppHandle, prefs: SnipPreferences) -> SnipPreferences {
+pub fn snip_set_preferences(app: AppHandle, mut prefs: SnipPreferences) -> SnipPreferences {
+    prefs.save_mode = if prefs.save_mode == "ask" {
+        "ask".to_string()
+    } else {
+        "default".to_string()
+    };
+    prefs.save_dir = prefs.save_dir.trim().to_string();
     let mut file = load_settings_file(&app);
     file.double_click_close = prefs.double_click_close;
+    file.save_mode = prefs.save_mode.clone();
+    file.save_dir = prefs.save_dir.clone();
     save_settings_file(&app, &file);
     let _ = app.emit("snip-prefs-changed", &prefs);
     prefs
+}
+
+#[tauri::command]
+pub async fn snip_pick_save_dir(app: AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = tokio::task::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("选择截图默认保存位置")
+            .blocking_pick_folder()
+    })
+    .await
+    .map_err(|e| format!("打开文件夹选择器失败: {e}"))?;
+    let Some(dir) = picked else {
+        return Ok(None);
+    };
+    let path = dir
+        .into_path()
+        .map_err(|e| format!("解析文件夹路径失败: {e}"))?;
+    Ok(Some(path.to_string_lossy().to_string()))
 }
 
 async fn handle_paste_shortcut(app: AppHandle) {
@@ -995,6 +1057,7 @@ fn close_all_overlays_sync(app: &AppHandle) {
         let _ = win.hide();
         let _ = win.destroy();
     }
+    *SnipState::global().current_session.lock().unwrap() = None;
 }
 
 async fn wait_overlays_destroyed(app: &AppHandle) {
@@ -1123,9 +1186,37 @@ pub async fn snip_start_capture(app: AppHandle) -> Result<(), String> {
     // 跨屏窗口再补一次定位与尺寸，防止主/副屏 DPI 切换重排
     let _ = win.set_position(PhysicalPosition::new(vx, vy));
     let _ = win.set_size(PhysicalSize::new(vw as u32, vh as u32));
-    let _ = win.show();
-    let _ = win.set_focus();
+    // 等页面完成底图解码与首帧渲染后由 snip_show_overlay 显示，消除白屏/黑帧闪跳；
+    // 保留 1.5s 超时兜底确保异常情况也能显示。
+    let app_fallback = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        if let Some(w) = app_fallback.get_webview_window("snip-overlay") {
+            if !w.is_visible().unwrap_or(false) {
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }
+    });
     Ok(())
+}
+
+#[tauri::command]
+pub fn snip_show_overlay(app: AppHandle) {
+    if let Some(win) = app.get_webview_window("snip-overlay") {
+        let _ = win.show();
+        crate::modules::windows::force_redraw(&win);
+        let _ = win.set_focus();
+    }
+    // 遮罩页已拉取并解码绘制到底图画布，立即释放 Rust 侧全屏底图 Base64
+    *SnipState::global().current_session.lock().unwrap() = None;
+}
+
+#[tauri::command]
+pub fn snip_hide_overlay(app: AppHandle) {
+    if let Some(win) = app.get_webview_window("snip-overlay") {
+        let _ = win.hide();
+    }
 }
 
 #[tauri::command]
@@ -1151,6 +1242,28 @@ pub fn snip_copy_image(rgba_base64: String, width: u32, height: u32) -> Result<(
         .decode(rgba_base64.trim())
         .map_err(|e| format!("Base64 解码失败: {e}"))?;
     win32_helper::write_clipboard_rgba(&bytes, width, height)
+}
+
+pub(crate) fn copy_png_bytes_to_clipboard(png_bytes: &[u8]) -> Result<(), String> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(png_bytes));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);
+    let mut reader = decoder.read_info().map_err(|e| format!("PNG 解析失败: {e}"))?;
+    let mut buf = vec![0; reader.output_buffer_size()];
+    let info = reader
+        .next_frame(&mut buf)
+        .map_err(|e| format!("PNG 解码失败: {e}"))?;
+    let slice = &buf[..info.buffer_size()];
+    match info.color_type {
+        png::ColorType::Rgba => win32_helper::write_clipboard_rgba(slice, info.width, info.height),
+        png::ColorType::Rgb => {
+            let mut rgba = Vec::with_capacity((info.width * info.height * 4) as usize);
+            for px in slice.chunks_exact(3) {
+                rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
+            }
+            win32_helper::write_clipboard_rgba(&rgba, info.width, info.height)
+        }
+        _ => Err("不支持的 PNG 颜色格式".into()),
+    }
 }
 
 #[tauri::command]
@@ -1181,7 +1294,8 @@ pub async fn snip_ocr_image(data_url: String) -> Result<OcrResultPayload, String
 }
 
 #[tauri::command]
-pub fn snip_save_image(app: AppHandle, png_data_url: String) -> Result<String, String> {
+pub async fn snip_save_image(app: AppHandle, png_data_url: String) -> Result<String, String> {
+    use tauri_plugin_dialog::DialogExt;
     let b64 = png_data_url
         .split_once(',')
         .map(|(_, right)| right)
@@ -1190,14 +1304,59 @@ pub fn snip_save_image(app: AppHandle, png_data_url: String) -> Result<String, S
         .decode(b64.trim())
         .map_err(|e| format!("PNG 解码失败: {e}"))?;
 
-    let dir = app
-        .path()
-        .desktop_dir()
-        .unwrap_or_else(|_| std::env::temp_dir());
-    let stamp = crate::modules::recording::grab::stamp_compact();
-    let path = dir.join(format!("Snipaste_{stamp}.png"));
-    std::fs::write(&path, bytes).map_err(|e| format!("保存图片失败: {e}"))?;
-    Ok(path.to_string_lossy().to_string())
+    let file = load_settings_file(&app);
+    let default_dir = {
+        let trimmed = file.save_dir.trim();
+        if !trimmed.is_empty() {
+            std::path::PathBuf::from(trimmed)
+        } else {
+            app.path()
+                .desktop_dir()
+                .unwrap_or_else(|_| std::env::temp_dir())
+        }
+    };
+    let file_name = format!("MUERZHI_{}.png", crate::modules::recording::grab::stamp_ymdhms_millis());
+
+    let target_path = if file.save_mode == "ask" {
+        if let Some(ov) = app.get_webview_window("snip-overlay") {
+            let _ = ov.set_always_on_top(false);
+        }
+        let dlg_app = app.clone();
+        let dlg_dir = default_dir.clone();
+        let dlg_name = file_name.clone();
+        let picked = tokio::task::spawn_blocking(move || {
+            let mut builder = dlg_app
+                .dialog()
+                .file()
+                .set_title("保存截图")
+                .set_file_name(&dlg_name)
+                .add_filter("PNG 图片", &["png"]);
+            if dlg_dir.is_dir() {
+                builder = builder.set_directory(&dlg_dir);
+            }
+            builder.blocking_save_file()
+        })
+        .await
+        .map_err(|e| format!("打开保存对话框失败: {e}"))?;
+        if let Some(ov) = app.get_webview_window("snip-overlay") {
+            let _ = ov.set_always_on_top(true);
+        }
+        let Some(chosen) = picked else {
+            return Err("已取消保存".into());
+        };
+        chosen
+            .into_path()
+            .map_err(|e| format!("解析保存路径失败: {e}"))?
+    } else {
+        let _ = std::fs::create_dir_all(&default_dir);
+        default_dir.join(file_name)
+    };
+
+    std::fs::write(&target_path, &bytes).map_err(|e| format!("保存图片失败: {e}"))?;
+    if let Err(e) = copy_png_bytes_to_clipboard(&bytes) {
+        log::warn!("截图保存到剪贴板失败（文件已保存）: {e}");
+    }
+    Ok(target_path.to_string_lossy().to_string())
 }
 
 #[tauri::command]
@@ -1423,6 +1582,19 @@ pub fn snip_disable_all_click_through(app: AppHandle) {
     emit_pins_changed(&app);
 }
 
+fn cleanup_pin_aux_windows_if_empty(app: &AppHandle) {
+    let empty = SnipState::global().pins.lock().unwrap().is_empty();
+    if !empty {
+        return;
+    }
+    *SnipState::global().pin_menu_state.lock().unwrap() = None;
+    for label in ["snip-pin-menu", "snip-pin-toolbar"] {
+        if let Some(win) = app.get_webview_window(label) {
+            let _ = win.destroy();
+        }
+    }
+}
+
 #[tauri::command]
 pub fn snip_close_pin(app: AppHandle, id: String) {
     let label = pin_label_from_id(&id);
@@ -1432,6 +1604,7 @@ pub fn snip_close_pin(app: AppHandle, id: String) {
     snip_hide_pin_toolbar(app.clone());
     SnipState::global().pins.lock().unwrap().remove(&id);
     emit_pins_changed(&app);
+    cleanup_pin_aux_windows_if_empty(&app);
 }
 
 #[tauri::command]
@@ -1446,6 +1619,7 @@ pub fn snip_close_all_pins(app: AppHandle) {
     }
     SnipState::global().pins.lock().unwrap().clear();
     emit_pins_changed(&app);
+    cleanup_pin_aux_windows_if_empty(&app);
 }
 
 // ===== 独立贴图右键菜单窗口（避免小贴图裁剪菜单）=====

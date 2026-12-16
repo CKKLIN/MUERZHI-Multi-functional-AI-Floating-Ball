@@ -4,6 +4,7 @@
 // 同时订阅 app-theme-changed 事件实现跨窗口实时切换。
 import { reactive } from 'vue'
 import type { AppTheme } from '../env.d.ts'
+import { setTipExpiresAt } from '../utils/tip'
 
 const state = reactive<{ theme: AppTheme }>({
   theme: 'glass',
@@ -29,6 +30,7 @@ export async function initTheme(): Promise<void> {
   applyThemeToDom(state.theme)
   try {
     const s = await window.muerzhiAPI.getFloatingBallSettings()
+    setTipExpiresAt(s?.tipExpiresAt)
     const t: AppTheme = s?.theme === 'classic' ? 'classic' : 'glass'
     applyThemeToDom(t)
     window.muerzhiAPI.onAppThemeChanged((data) => {

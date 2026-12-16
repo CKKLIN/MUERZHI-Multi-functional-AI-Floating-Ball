@@ -28,6 +28,7 @@ pub async fn set_floating_ball_settings(app: AppHandle, patch: Value) -> Value {
     let menu_items_changed = patch.get("menuItems").is_some();
     let locale_changed = patch.get("locale").is_some();
     let theme_changed = patch.get("theme").is_some();
+    let radius_changed = patch.get("ballBorderRadius").is_some();
     let open_at_login_changed = patch.get("openAtLogin").is_some();
     log::info!("set_floating_ball_settings: {patch}（openAtLogin={open_at_login_changed}, locale={locale_changed}, theme={theme_changed}, visible={visible_changed}）");
 
@@ -64,6 +65,19 @@ pub async fn set_floating_ball_settings(app: AppHandle, patch: Value) -> Value {
     }
     if menu_items_changed || locale_changed {
         windows::floating_ball::update_ball_menu(&app);
+    }
+    if radius_changed {
+        let ball_hidden = windows::floating_ball::ball_window(&app)
+            .and_then(|w| w.is_visible().ok())
+            .map(|v| !v)
+            .unwrap_or(true);
+        if ball_hidden {
+            windows::floating_ball::show_ball(&app);
+        }
+        if !windows::floating_ball::is_ball_expanded() {
+            windows::floating_ball::expand_ball(&app);
+        }
+        windows::floating_ball::update_ball_radius(&app, next.ball_border_radius);
     }
 
     serde_json::to_value(next).unwrap_or(Value::Null)

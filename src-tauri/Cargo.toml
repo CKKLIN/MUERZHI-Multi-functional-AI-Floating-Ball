@@ -1,6 +1,6 @@
 [package]
 name = "muerzhi"
-version = "2.3.4"
+version = "2.4.0"
 description = "MUERZHI 万能 AI 悬浮球 — Tauri 后端"
 authors = ["muerzhi"]
 edition = "2021"
@@ -42,6 +42,9 @@ windows-capture = { version = "2", optional = true }
 wasapi = { version = "0.24", optional = true }
 # 缩略图/截图：PNG 字节转 data URL 直接喂渲染层 <img>
 base64 = "0.22"
+# GIF 导出兜底编码（内置裁剪版 ffmpeg.exe 缺少 gif 编码器时，ffmpeg 出 PNG 序列 + Rust 合成 GIF）
+gif = "0.13"
+png = "0.17"
 
 # 截图文件名用本地时间（std 只给 UTC）：取时区偏移，避免文件名差几个小时
 [target.'cfg(windows)'.dependencies]

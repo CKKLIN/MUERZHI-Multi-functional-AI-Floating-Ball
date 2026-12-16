@@ -298,37 +298,103 @@ async function onPreviewDelete() {
   store.toastMsg(t('todo.deleted'))
 }
 
+// 富文本 HTML → 保留换行、缩进与列表前缀的纯文本（用于复制正文）
+function formattedPlainText(html: string): string {
+  const root = document.createElement('div')
+  root.innerHTML = html || ''
+  const lines: string[] = []
+  let olIndex = 0
+  let prevTag = ''
+
+  const indentOf = (el: Element): string => {
+    const cls = Array.from(el.classList).find((c) => c.startsWith('ql-indent-'))
+    const level = cls ? Number(cls.slice('ql-indent-'.length)) || 0 : 0
+    return '  '.repeat(Math.max(0, level))
+  }
+
+  const readNodeText = (node: Node): string => {
+    if (node.nodeType === Node.TEXT_NODE) return node.textContent || ''
+    if (node.nodeType !== Node.ELEMENT_NODE) return ''
+    const el = node as Element
+    if (el.tagName === 'BR') return '\n'
+    let out = ''
+    el.childNodes.forEach((c) => { out += readNodeText(c) })
+    return out
+  }
+
+  const walk = (container: Element) => {
+    Array.from(container.children).forEach((el) => {
+      const tag = el.tagName
+      if (tag === 'OL' || tag === 'UL') {
+        olIndex = 0
+        walk(el)
+        prevTag = tag
+        return
+      }
+      if (tag === 'LI') {
+        const parentTag = el.parentElement?.tagName
+        const isOrdered = parentTag === 'OL' || el.getAttribute('data-list') === 'ordered'
+        if (isOrdered) {
+          olIndex = prevTag === 'LI' ? olIndex + 1 : 1
+        } else {
+          olIndex = 0
+        }
+        const prefix = isOrdered ? `${olIndex}. ` : '• '
+        const body = readNodeText(el).replace(/\n+$/g, '')
+        lines.push(`${indentOf(el)}${prefix}${body}`)
+        prevTag = 'LI'
+        return
+      }
+      olIndex = 0
+      const text = readNodeText(el).replace(/\n+$/g, '')
+      const prefix = tag === 'BLOCKQUOTE' ? '> ' : ''
+      lines.push(`${indentOf(el)}${prefix}${text}`)
+      prevTag = tag
+    })
+  }
+
+  if (root.children.length > 0) {
+    walk(root)
+    return lines.join('\n').replace(/^\n+|\n+$/g, '')
+  }
+  return (root.textContent || '').replace(/^\n+|\n+$/g, '')
+}
+
 async function onPreviewCopy() {
   const item = store.previewItem
   if (!item) return
-  let text = ''
-  if (item.type === 'memo') {
-    const title = item.title?.trim()
-    const content = plainText(item.content).trim()
-    if (title && content) {
-      text = `${title}\n\n${content}`
-    } else {
-      text = title || content
-    }
-  } else {
-    text = plainText(item.content).trim()
-  }
-  if (!text) return
+  const html = item.content || ''
+  const text = formattedPlainText(html)
+  if (!text && !html.includes('<img')) return
   try {
-    await navigator.clipboard.writeText(text)
+    if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'text/html': new Blob([html], { type: 'text/html' }),
+          'text/plain': new Blob([text], { type: 'text/plain' }),
+        }),
+      ])
+    } else {
+      await navigator.clipboard.writeText(text)
+    }
     store.toastMsg(t('todo.copied'))
   } catch {
     try {
-      const ta = document.createElement('textarea')
-      ta.value = text
-      ta.style.position = 'fixed'
-      ta.style.opacity = '0'
-      document.body.appendChild(ta)
-      ta.select()
-      document.execCommand('copy')
-      document.body.removeChild(ta)
+      await navigator.clipboard.writeText(text)
       store.toastMsg(t('todo.copied'))
-    } catch {}
+    } catch {
+      try {
+        const ta = document.createElement('textarea')
+        ta.value = text
+        ta.style.position = 'fixed'
+        ta.style.opacity = '0'
+        document.body.appendChild(ta)
+        ta.select()
+        document.execCommand('copy')
+        document.body.removeChild(ta)
+        store.toastMsg(t('todo.copied'))
+      } catch {}
+    }
   }
 }
 
@@ -495,9 +561,6 @@ onUnmounted(() => {
                 <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
                 {{ formatTodoDate(it.reminder) }}
               </span>
-              <Tooltip v-if="it.type === 'memo' && plainText(it.content)" :text="plainText(it.content)" class="vtip-excerpt">
-                <span class="excerpt">{{ plainText(it.content) }}</span>
-              </Tooltip>
             </div>
           </div>
           <div class="actions">
@@ -547,9 +610,32 @@ onUnmounted(() => {
 .more { position: relative; }
 .more-btn { width: 30px; height: 30px; border: none; border-radius: 9px; background: transparent; color: var(--text-secondary); font-size: 17px; line-height: 1; cursor: pointer; }
 .more-btn:hover { background: var(--bg-hover); }
-/* 编辑页的「取消」：次级文本胶囊 */
-.more-btn.cancel-btn { width: auto; padding: 0 11px; font-size: 13px; background: var(--bg-hover); color: var(--text-secondary); }
-.more-btn.cancel-btn:hover { background: var(--text-muted); color: #fff; }
+/* 编辑页的「取消」：与返回/复制统一斜切立体风格 */
+.more-btn.cancel-btn {
+  width: auto;
+  height: auto;
+  padding: 4px 11px;
+  font-size: 13px;
+  font-weight: 500;
+  border: 1px solid rgba(255,255,255,0.7);
+  border-top-color: rgba(255,255,255,0.9);
+  border-left-color: rgba(255,255,255,0.85);
+  border-right-color: rgba(200,200,210,0.4);
+  border-bottom-color: rgba(190,190,200,0.5);
+  background: var(--surface-grad);
+  color: var(--text-secondary);
+  box-shadow: var(--bevel-shadow);
+  transition: all 0.2s var(--bevel-ease);
+}
+.more-btn.cancel-btn:hover {
+  color: var(--text-primary);
+  transform: translate(-1px,-1px);
+  box-shadow: var(--bevel-shadow-hover);
+}
+.more-btn.cancel-btn:active {
+  transform: translate(1px,1px);
+  box-shadow: var(--bevel-shadow-active);
+}
 .more-backdrop { position: fixed; inset: 0; z-index: 30; }
 .more-menu {
   position: absolute; top: 34px; right: 0; z-index: 40; width: 140px;
@@ -618,7 +704,7 @@ onUnmounted(() => {
 .card.p-low:hover { box-shadow: 0 4px 12px -4px rgba(0,0,0,0.06), 0 16px 28px -12px rgba(0,0,0,0.10), inset 0 1px 0 rgba(255,255,255,0.9); }
 
 /* Apple 式圆形勾选 */
-.check { width: 22px; height: 22px; border-radius: 11px; border: 1.5px solid var(--border-light); background: var(--bg-surface); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; color: #fff; font-size: 13px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.7); transition: background 0.15s, border-color 0.15s, transform 0.15s; }
+.check { width: 22px; height: 22px; border-radius: 6px; border: 1.5px solid var(--border-light); background: var(--bg-surface); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; color: #fff; font-size: 13px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.7); transition: background 0.15s, border-color 0.15s, transform 0.15s; }
 .check:hover { border-color: var(--accent); }
 .check.on { background: var(--accent); border-color: var(--accent); transform: scale(1.03); }
 .check-memo { border-style: dashed; cursor: default; opacity: 0.5; }
@@ -669,6 +755,7 @@ html[data-theme="glass"] .todo-app .segmented {
 }
 html[data-theme="glass"] .todo-app .seg-indicator,
 html[data-theme="glass"] .todo-app .back-btn,
+html[data-theme="glass"] .todo-app .cancel-btn,
 html[data-theme="glass"] .todo-app .copy-btn,
 html[data-theme="glass"] .todo-app .del-btn,
 html[data-theme="glass"] .todo-app .empty-add,
@@ -680,6 +767,12 @@ html[data-theme="glass"] .todo-app .menu {
   box-shadow:
     0 6px 20px rgba(45, 40, 90, 0.06),
     inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+html[data-theme="glass"] .todo-app .add-btn {
+  border-color: rgba(255, 255, 255, 0.45);
+  box-shadow:
+    0 4px 14px var(--surface-accent-glow),
+    inset 0 1px 1px rgba(255, 255, 255, 0.48);
 }
 html[data-theme="glass"] .todo-app .card {
   background: linear-gradient(145deg, rgba(255, 255, 255, 0.54) 0%, rgba(255, 255, 255, 0.3) 100%);

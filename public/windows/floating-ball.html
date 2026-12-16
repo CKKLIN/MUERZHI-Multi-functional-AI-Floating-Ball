@@ -22,15 +22,15 @@ html::-webkit-scrollbar, body::-webkit-scrollbar{display:none}
 #ball{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:66px;height:66px;display:flex;align-items:center;justify-content:center}
 body.expanded #ball{width:240px;height:240px}
 
-.ring-svg{position:absolute;width:240px;height:240px;pointer-events:none}
+.ring-svg{position:absolute;width:240px;height:240px;pointer-events:none;will-change:transform}
 body.expanded .ring-svg{pointer-events:none}
 
-/* 花瓣：开花式绽放（scale(0)+摆动 → scale(1)），无缝铺满 */
+/* 花瓣：丝滑开花式绽放（GPU 合成层 + 柔和弹性波浪展开） */
 .arc-item{
   fill:url(#cardGrad_default);stroke:none;cursor:pointer;pointer-events:none;
-  opacity:0;transform:scale(0) rotate(var(--swing,0deg));
-  transform-origin:120px 120px;
-  transition:transform 0.5s cubic-bezier(0.34,1.56,0.64,1),opacity 0.3s ease,fill 0.2s ease;
+  opacity:0;transform:scale(0.15) rotate(var(--swing,0deg));
+  transform-origin:120px 120px;will-change:transform,opacity;
+  transition:transform 0.48s cubic-bezier(0.22,1.22,0.36,1),opacity 0.28s cubic-bezier(0.22,1,0.36,1),fill 0.2s ease;
 }
 body.expanded .arc-item{opacity:1;transform:scale(1) rotate(0deg);pointer-events:auto}
 .arc-item:hover{fill:url(#cardGradHover_default)}
@@ -53,16 +53,16 @@ body.no-anim .arc-item,body.no-anim .arc-shadow,body.no-anim .arc-label{transiti
 
 .arc-shadow{
   fill:rgba(40,50,80,0.32);stroke:none;filter:blur(2px);pointer-events:none;
-  opacity:0;transform:scale(0) rotate(var(--swing,0deg));transform-origin:120px 120px;
-  transition:transform 0.5s cubic-bezier(0.34,1.56,0.64,1),opacity 0.3s ease;
+  opacity:0;transform:scale(0.15) rotate(var(--swing,0deg));transform-origin:120px 120px;will-change:transform,opacity;
+  transition:transform 0.48s cubic-bezier(0.22,1.22,0.36,1),opacity 0.28s cubic-bezier(0.22,1,0.36,1);
 }
 body.expanded .arc-shadow{opacity:1;transform:scale(1) rotate(0deg)}
 
 .arc-label{
   pointer-events:none;text-anchor:middle;dominant-baseline:central;
   font-family:'Segoe UI',system-ui,sans-serif;
-  opacity:0;transform:scale(0);transform-origin:120px 120px;
-  transition:transform 0.35s cubic-bezier(0.34,1.56,0.64,1),opacity 0.25s ease;
+  opacity:0;transform:scale(0.2);transform-origin:120px 120px;will-change:transform,opacity;
+  transition:transform 0.4s cubic-bezier(0.22,1.16,0.36,1),opacity 0.26s ease;
 }
 body.expanded .arc-label{opacity:1;transform:scale(1)}
 .arc-label .icon{font-size:15px;fill:#567CE0;font-weight:700;filter:drop-shadow(0 1px 0 rgba(255,255,255,0.55))}
@@ -76,18 +76,18 @@ body.expanded .arc-label{opacity:1;transform:scale(1)}
 
 #trigger{
   position:absolute;z-index:10;
-  left:5px;top:5px;width:56px;height:56px;border-radius:50%;border:none;
+  left:5px;top:5px;width:56px;height:56px;border-radius:var(--ball-radius, 50%);border:none;
   background:linear-gradient(90deg, #f2f4f8, #dfe3ea);cursor:pointer;
   display:flex;align-items:center;justify-content:center;
   transition:
-    left .5s cubic-bezier(.34,1.3,.64,1),top .5s cubic-bezier(.34,1.3,.64,1),
-    width .5s cubic-bezier(.34,1.3,.64,1),height .5s cubic-bezier(.34,1.3,.64,1),
-    border-radius .5s ease,background .6s ease,box-shadow .6s ease,transform .2s ease;
+    left .52s cubic-bezier(.22,1,.36,1),top .52s cubic-bezier(.22,1,.36,1),
+    width .52s cubic-bezier(.22,1,.36,1),height .52s cubic-bezier(.22,1,.36,1),
+    border-radius .52s cubic-bezier(.22,1,.36,1),background .6s ease,box-shadow .45s ease,transform .28s cubic-bezier(.22,1,.36,1);
 }
 #trigger:hover{transform:scale(1.08)}
 .logo-img{
-  width:40px;height:40px;border-radius:50%;object-fit:cover;pointer-events:none;
-  transition:width .5s ease,height .5s ease,border-radius .5s ease;
+  width:40px;height:40px;border-radius:var(--ball-radius, 50%);object-fit:cover;pointer-events:none;will-change:transform;
+  transition:width .5s ease,height .5s ease,border-radius .5s ease,transform .28s cubic-bezier(.22,1,.36,1);
 }
 #trigger:active{transform:scale(0.95)}
 
@@ -108,39 +108,55 @@ body.cooling .ring-svg{animation:coolingMenuSpin var(--spin-dur,20s) linear 1 bo
 }
 body.cooling .arc-item{pointer-events:none !important}
 
-/* 水滴吸附：贴边侧 29px 圆头抵屏幕边，外侧两端全圆；trigger 推到对应边缘 */
-body.snap-left #trigger{
-  width:44px;height:58px;left:0;top:4px;
-  border-radius:29px 999px 999px 29px;
-  background:linear-gradient(90deg, rgba(244,248,255,0.96) 0%, rgba(230,233,242,0.92) 100%);
-  opacity:1;
-  box-shadow:-3px 0 8px rgba(0,0,0,0.10),3px 0 6px rgba(0,0,0,0.05),inset 1px 0 5px rgba(255,255,255,0.5);
+/* 右击悬浮球纯旋转动效（不触发散热；缓入缓出曲线让展开→旋转→落稳全程丝滑） */
+@keyframes rightClickBallSpin{
+  0%{transform:rotate(0deg)}
+  100%{transform:rotate(720deg)}
 }
-body.snap-right #trigger{
-  width:44px;height:58px;left:22px;top:4px;
-  border-radius:999px 29px 29px 999px;
-  background:linear-gradient(270deg, rgba(244,248,255,0.96) 0%, rgba(230,233,242,0.92) 100%);
-  opacity:1;
-  box-shadow:3px 0 8px rgba(0,0,0,0.10),-3px 0 6px rgba(0,0,0,0.05),inset -1px 0 5px rgba(255,255,255,0.5);
+@keyframes rightClickRingSpin{
+  0%{transform:rotate(0deg)}
+  100%{transform:rotate(-720deg)}
 }
-body.snap-top #trigger{
-  width:58px;height:44px;left:4px;top:0;
-  border-radius:29px 29px 999px 999px;
-  background:linear-gradient(180deg, rgba(244,248,255,0.96) 0%, rgba(230,233,242,0.92) 100%);
-  opacity:1;
-  box-shadow:0 -3px 8px rgba(0,0,0,0.10),0 3px 6px rgba(0,0,0,0.05),inset 0 1px 5px rgba(255,255,255,0.5);
+body.right-spinning .logo-img{animation:rightClickBallSpin 3s cubic-bezier(0.37,0,0.18,1) 1}
+body.right-spinning .ring-svg{animation:rightClickRingSpin 3s cubic-bezier(0.37,0,0.18,1) 1}
+
+/* 靠近屏幕边缘时的磁吸预告过渡：轻度向边缘倾靠并泛起微弱吸附光晕 */
+body.approach-left #trigger{transform:translateX(-4px) scale(0.95,1.06);box-shadow:-4px 0 14px rgba(96,165,250,0.3),0 0 0 2px rgba(147,197,253,0.45)}
+body.approach-right #trigger{transform:translateX(4px) scale(0.95,1.06);box-shadow:4px 0 14px rgba(96,165,250,0.3),0 0 0 2px rgba(147,197,253,0.45)}
+body.approach-top #trigger{transform:translateY(-4px) scale(1.06,0.95);box-shadow:0 -4px 14px rgba(96,165,250,0.3),0 0 0 2px rgba(147,197,253,0.45)}
+body.approach-bottom #trigger{transform:translateY(4px) scale(1.06,0.95);box-shadow:0 4px 14px rgba(96,165,250,0.3),0 0 0 2px rgba(147,197,253,0.45)}
+
+/* 水滴吸附：单条三次贝塞尔连续曲线 SVG（从屏幕边缘涌出并包裹整个贴边形态） */
+.snap-curve-svg{
+  position:absolute;inset:0;width:66px;height:66px;z-index:9;pointer-events:none;
+  opacity:0;transform:scale(0.35);
+  transition:opacity .42s cubic-bezier(.22,1,.36,1),transform .48s cubic-bezier(.22,1,.36,1);
+  filter:drop-shadow(0 2px 8px rgba(31,38,68,0.12));
 }
-body.snap-bottom #trigger{
-  width:58px;height:44px;left:4px;top:22px;
-  border-radius:999px 999px 29px 29px;
-  background:linear-gradient(0deg, rgba(244,248,255,0.96) 0%, rgba(230,233,242,0.92) 100%);
-  opacity:1;
-  box-shadow:0 3px 8px rgba(0,0,0,0.10),0 -3px 6px rgba(0,0,0,0.05),inset 0 -1px 5px rgba(255,255,255,0.5);
+body.snap-left .snap-curve-svg{transform-origin:0% 50%}
+body.snap-right .snap-curve-svg{transform-origin:100% 50%}
+body.snap-top .snap-curve-svg{transform-origin:50% 0%}
+body.snap-bottom .snap-curve-svg{transform-origin:50% 100%}
+body.snap-left .snap-curve-svg,body.snap-right .snap-curve-svg,
+body.snap-top .snap-curve-svg,body.snap-bottom .snap-curve-svg{
+  opacity:1;transform:scale(1);
 }
+body.snap-left #trigger,body.snap-right #trigger,
+body.snap-top #trigger,body.snap-bottom #trigger{
+  background:transparent;box-shadow:none;opacity:1;
+}
+body.snap-left #trigger{width:28px;height:46px;left:0;top:10px;border-radius:0 23px 23px 0;}
+body.snap-right #trigger{width:28px;height:46px;left:38px;top:10px;border-radius:23px 0 0 23px;}
+body.snap-top #trigger{width:46px;height:28px;left:10px;top:0;border-radius:0 0 23px 23px;}
+body.snap-bottom #trigger{width:46px;height:28px;left:10px;top:38px;border-radius:23px 23px 0 0;}
 body.snap-left .logo-img,body.snap-right .logo-img,
 body.snap-top .logo-img,body.snap-bottom .logo-img{
-  width:26px;height:26px;border-radius:13px;object-fit:cover;
+  width:19px;height:19px;border-radius:10px;object-fit:cover;
 }
+body.snap-left .logo-img{transform:translateX(-1px)}
+body.snap-right .logo-img{transform:translateX(1px)}
+body.snap-top .logo-img{transform:translateY(-1px)}
+body.snap-bottom .logo-img{transform:translateY(1px)}
 body.snap-bottom #trigger:hover,body.snap-top #trigger:hover,
 body.snap-left #trigger:hover,body.snap-right #trigger:hover{transform:none}
 
@@ -173,6 +189,15 @@ body.snap-bottom #ballBadge{top:24px;right:4px}
 <div id="ball">
   <svg class="ring-svg" id="ringSvg" viewBox="0 0 240 240" xmlns="http://www.w3.org/2000/svg"></svg>
   <div class="core">
+    <svg class="snap-curve-svg" id="snapCurveSvg" viewBox="0 0 66 66" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="snapCurveGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="rgba(246,249,255,0.97)"/>
+          <stop offset="100%" stop-color="rgba(226,232,244,0.94)"/>
+        </linearGradient>
+      </defs>
+      <path id="snapCurvePath" d="" fill="url(#snapCurveGrad)" stroke="rgba(255,255,255,0.85)" stroke-width="0.9"/>
+    </svg>
     <button id="trigger"><img id="logoImg" class="logo-img" src="/logo.png" alt="logo" /></button>
     <span id="ballBadge"></span>
   </div>
@@ -190,6 +215,34 @@ let ITEMS = Array.isArray(window.__BALL_DATA__) ? window.__BALL_DATA__ : []
 
 let isExpanded = false
 let menuCreated = false
+let currentRadiusPct = typeof window.__BALL_RADIUS__ === 'number' ? window.__BALL_RADIUS__ : 50
+
+function menuGeometry(pct){
+  const clamped = Math.max(0, Math.min(50, Number.isFinite(pct) ? pct : 50))
+  const H = 28, GAP = 6
+  const rc = H * (clamped / 50)
+  const boxHalf = H + GAP
+  const boxCorner = rc + GAP
+  const r2 = 75 + (1 - clamped / 50) * 4
+  return { boxHalf, boxCorner, r2 }
+}
+
+function innerDistAtAngle(boxHalf, boxCorner, rad){
+  const ax = Math.abs(Math.cos(rad)), ay = Math.abs(Math.sin(rad))
+  const inner = boxHalf - boxCorner
+  if (inner <= 0.001) return boxHalf
+  if (ax > 1e-6) {
+    const tx = boxHalf / ax
+    if (tx * ay <= inner) return tx
+  }
+  if (ay > 1e-6) {
+    const ty = boxHalf / ay
+    if (ty * ax <= inner) return ty
+  }
+  const b = inner * (ax + ay)
+  const disc = Math.max(0, b * b - (2 * inner * inner - boxCorner * boxCorner))
+  return b + Math.sqrt(disc)
+}
 
 function updateBadge(count, flash, visible){
   var el = document.getElementById('ballBadge')
@@ -204,23 +257,34 @@ function setCoolingVisual(on, sec){
   if(on) document.body.style.setProperty('--spin-dur', (sec || 20) + 's')
 }
 
-function arcPath(cx, cy, r1, r2, sa, ea){
+function arcPath(cx, cy, boxHalf, boxCorner, r2, sa, ea){
   const sr = sa*Math.PI/180, er = ea*Math.PI/180
-  const x1i=cx+r1*Math.cos(sr), y1i=cy+r1*Math.sin(sr)
+  const r1s = innerDistAtAngle(boxHalf, boxCorner, sr)
+  const x1i=cx+r1s*Math.cos(sr), y1i=cy+r1s*Math.sin(sr)
   const x1o=cx+r2*Math.cos(sr), y1o=cy+r2*Math.sin(sr)
   const x2o=cx+r2*Math.cos(er), y2o=cy+r2*Math.sin(er)
-  const x2i=cx+r1*Math.cos(er), y2i=cy+r1*Math.sin(er)
   const laf=(ea-sa)>180?1:0
-  return 'M'+x1i+','+y1i+' L'+x1o+','+y1o+' A'+r2+','+r2+' 0 '+laf+',1 '+x2o+','+y2o+' L'+x2i+','+y2i+' A'+r1+','+r1+' 0 '+laf+',0 '+x1i+','+y1i+' Z'
+  let d = 'M'+x1i.toFixed(2)+','+y1i.toFixed(2)+' L'+x1o.toFixed(2)+','+y1o.toFixed(2)+' A'+r2+','+r2+' 0 '+laf+',1 '+x2o.toFixed(2)+','+y2o.toFixed(2)
+  const steps = Math.max(8, Math.ceil((ea - sa) / 2))
+  for (let s = steps; s >= 0; s--) {
+    const a = (sa + (ea - sa) * (s / steps)) * Math.PI / 180
+    const r = innerDistAtAngle(boxHalf, boxCorner, a)
+    d += ' L'+(cx+r*Math.cos(a)).toFixed(2)+','+(cy+r*Math.sin(a)).toFixed(2)
+  }
+  return d + ' Z'
 }
 
-function fullRingPath(cx, cy, r1, r2){
-  return 'M'+(cx+r2)+','+cy+
+function fullRingPath(cx, cy, boxHalf, boxCorner, r2){
+  let d = 'M'+(cx+r2)+','+cy+
     ' A'+r2+','+r2+' 0 1,1 '+(cx-r2)+','+cy+
-    ' A'+r2+','+r2+' 0 1,1 '+(cx+r2)+','+cy+' Z'+
-    ' M'+(cx+r1)+','+cy+
-    ' A'+r1+','+r1+' 0 1,1 '+(cx-r1)+','+cy+
-    ' A'+r1+','+r1+' 0 1,1 '+(cx+r1)+','+cy+' Z'
+    ' A'+r2+','+r2+' 0 1,1 '+(cx+r2)+','+cy+' Z'
+  const steps = 120
+  for (let s = steps; s >= 0; s--) {
+    const a = (s / steps) * Math.PI * 2
+    const r = innerDistAtAngle(boxHalf, boxCorner, a)
+    d += (s === steps ? ' M' : ' L') + (cx+r*Math.cos(a)).toFixed(2)+','+(cy+r*Math.sin(a)).toFixed(2)
+  }
+  return d + ' Z'
 }
 
 function makeGradient(id, c1, c2){
@@ -243,7 +307,8 @@ function ensureMenu(){
   }
   menuCreated = true
   const svg = document.getElementById('ringSvg')
-  const cx=120, cy=120, r1=34, r2=75
+  if (typeof window.__BALL_RADIUS__ === 'number') currentRadiusPct = window.__BALL_RADIUS__
+  const { boxHalf, boxCorner, r2 } = menuGeometry(currentRadiusPct)
   const total = ITEMS.length
   if(!total) return
   const segArc = 360 / total
@@ -272,13 +337,13 @@ function ensureMenu(){
   ITEMS.forEach(function(item, i){
     const sa = startOff + i * segArc
     const ea = sa + segArc
-    const d = total === 1 ? fullRingPath(120, 120, 34, 75) : arcPath(120, 120, 34, 75, sa, ea)
+    const d = total === 1 ? fullRingPath(120, 120, boxHalf, boxCorner, r2) : arcPath(120, 120, boxHalf, boxCorner, r2, sa, ea)
     const path = document.createElementNS('http://www.w3.org/2000/svg','path')
     path.setAttribute('class','arc-item theme-' + item.action)
     path.setAttribute('d',d)
     if(total === 1) path.setAttribute('fill-rule','evenodd')
     path.setAttribute('data-action',item.action)
-    path.style.transitionDelay = (i*0.10)+'s'
+    path.style.transitionDelay = (i*0.055)+'s'
     path.style.setProperty('--swing', ((i%2?-1:1) * (6 + i)) + 'deg')
     path.addEventListener('click',function(){
       emit('floating-ball-action', this.getAttribute('data-action'))
@@ -290,7 +355,7 @@ function ensureMenu(){
     const NS = 'http://www.w3.org/2000/svg'
     const sa = startOff + i * segArc
     const ea = sa + segArc
-    const dOwn = arcPath(120, 120, 34, 75, sa, ea)
+    const dOwn = arcPath(120, 120, boxHalf, boxCorner, r2, sa, ea)
 
     const maskId = 'shadowMask' + i
     const mask = document.createElementNS(NS,'mask')
@@ -307,9 +372,9 @@ function ensureMenu(){
 
     const sh = document.createElementNS(NS,'path')
     sh.setAttribute('class','arc-shadow')
-    sh.setAttribute('d', arcPath(120, 120, 34, 75, sa + SHADOW_ROT, ea + SHADOW_ROT))
+    sh.setAttribute('d', arcPath(120, 120, boxHalf, boxCorner, r2, sa + SHADOW_ROT, ea + SHADOW_ROT))
     sh.setAttribute('mask','url(#'+maskId+')')
-    sh.style.transitionDelay = (i*0.10)+'s'
+    sh.style.transitionDelay = (i*0.055)+'s'
     sh.style.setProperty('--swing', ((i%2?-1:1) * (6 + i)) + 'deg')
     svg.appendChild(sh)
   })
@@ -318,14 +383,14 @@ function ensureMenu(){
     const sa = startOff + i * segArc
     const ea = sa + segArc
     const ma = (sa+ea)/2
-    const mr = (34+75)/2
+    const mr = (innerDistAtAngle(boxHalf, boxCorner, ma*Math.PI/180) + r2)/2
     const lx = 120 + mr*Math.cos(ma*Math.PI/180)
     const ly = 120 + mr*Math.sin(ma*Math.PI/180)
     const txt = document.createElementNS('http://www.w3.org/2000/svg','text')
     txt.setAttribute('class','arc-label theme-' + item.action)
     txt.setAttribute('x',lx)
     txt.setAttribute('y',ly)
-    txt.style.transitionDelay = (i*0.10+0.08)+'s'
+    txt.style.transitionDelay = (i*0.055+0.04)+'s'
     const iconSpan = document.createElementNS('http://www.w3.org/2000/svg','tspan')
     iconSpan.setAttribute('class','icon')
     iconSpan.setAttribute('x',lx)
@@ -378,8 +443,17 @@ let moveRafId = 0
 
 // 右键中央圆圈 = 展开花瓣菜单（散热入口在菜单里，雪花花瓣）。
 // 之前右键直接触发散热，菜单反而没有入口；展开由 Rust 侧监听 floating-ball-contextmenu 处理
+let spinResetTimer = null
 trigger.addEventListener('contextmenu', function(e){
   e.preventDefault()
+  document.body.classList.remove('right-spinning')
+  void trigger.offsetWidth
+  document.body.classList.add('right-spinning')
+  if (spinResetTimer) clearTimeout(spinResetTimer)
+  spinResetTimer = setTimeout(function(){
+    document.body.classList.remove('right-spinning')
+    spinResetTimer = null
+  }, 3050)
   emit('floating-ball-contextmenu')
 })
 
@@ -442,9 +516,25 @@ listen('ball-state', function(ev){
   }
 })
 
+const SNAP_CURVE_PATHS = {
+  left: 'M 0,1 C 0,12 26,14 26,33 C 26,52 0,54 0,65 Z',
+  right: 'M 66,1 C 66,12 40,14 40,33 C 40,52 66,54 66,65 Z',
+  top: 'M 1,0 C 12,0 14,26 33,26 C 52,26 54,0 65,0 Z',
+  bottom: 'M 1,66 C 12,66 14,40 33,40 C 52,40 54,66 65,66 Z',
+}
+
+listen('ball-snap-approach', function(ev){
+  document.body.classList.remove('approach-left','approach-right','approach-top','approach-bottom')
+  if(ev.payload) document.body.classList.add('approach-'+ev.payload)
+})
+
 listen('ball-snap', function(ev){
-  document.body.classList.remove('snap-left','snap-right','snap-top','snap-bottom')
-  if(ev.payload) document.body.classList.add('snap-'+ev.payload)
+  document.body.classList.remove('snap-left','snap-right','snap-top','snap-bottom','approach-left','approach-right','approach-top','approach-bottom')
+  var p = document.getElementById('snapCurvePath')
+  if(ev.payload && SNAP_CURVE_PATHS[ev.payload]){
+    if(p) p.setAttribute('d', SNAP_CURVE_PATHS[ev.payload])
+    document.body.classList.add('snap-'+ev.payload)
+  }
 })
 
 // 点外部（透明区）收起
@@ -462,6 +552,40 @@ window.addEventListener('blur',function(){
   isExpanded = false
   invoke('ball_collapse')
 })
+
+window.setBallRadius = function(pct) {
+  currentRadiusPct = Math.max(0, Math.min(50, Number.isFinite(pct) ? pct : 50))
+  document.documentElement.style.setProperty('--ball-radius', currentRadiusPct + '%')
+  if (!menuCreated) return
+  const svg = document.getElementById('ringSvg')
+  const total = ITEMS.length
+  if (!svg || !total) return
+  const { boxHalf, boxCorner, r2 } = menuGeometry(currentRadiusPct)
+  const segArc = 360 / total
+  const startOff = -90 - segArc / 2
+  const SHADOW_ROT = 4
+  const paths = svg.querySelectorAll('path.arc-item')
+  const shadows = svg.querySelectorAll('path.arc-shadow')
+  const labels = svg.querySelectorAll('text.arc-label')
+  ITEMS.forEach(function(item, i) {
+    const sa = startOff + i * segArc
+    const ea = sa + segArc
+    const d = total === 1 ? fullRingPath(120, 120, boxHalf, boxCorner, r2) : arcPath(120, 120, boxHalf, boxCorner, r2, sa, ea)
+    if (paths[i]) paths[i].setAttribute('d', d)
+    const maskCut = svg.querySelector('#shadowMask' + i + ' path')
+    if (maskCut) maskCut.setAttribute('d', d)
+    if (shadows[i]) shadows[i].setAttribute('d', arcPath(120, 120, boxHalf, boxCorner, r2, sa + SHADOW_ROT, ea + SHADOW_ROT))
+    if (labels[i]) {
+      const ma = (sa + ea) / 2
+      const mr = (innerDistAtAngle(boxHalf, boxCorner, ma * Math.PI / 180) + r2) / 2
+      const lx = 120 + mr * Math.cos(ma * Math.PI / 180)
+      const ly = 120 + mr * Math.sin(ma * Math.PI / 180)
+      labels[i].setAttribute('x', lx)
+      labels[i].setAttribute('y', ly)
+      labels[i].querySelectorAll('tspan').forEach(function(ts) { ts.setAttribute('x', lx) })
+    }
+  })
+}
 
 // 页面就绪上报：主进程补推一次徽标计数（对齐 floating-ball-badge-ready）
 window.updateBallMenu = function() {

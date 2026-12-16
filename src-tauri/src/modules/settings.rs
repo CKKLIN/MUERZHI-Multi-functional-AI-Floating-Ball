@@ -142,6 +142,16 @@ fn merge_todo_notes(src: &Path, dest: &Path) -> bool {
     }
 }
 
+const TIP_FRESH_INSTALL_MS: u64 = 3 * 24 * 60 * 60 * 1000;
+const TIP_UPDATE_MS: u64 = 24 * 60 * 60 * 1000;
+
+fn now_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BallSettings {
@@ -153,7 +163,13 @@ pub struct BallSettings {
     pub theme: String, // "glass" | "classic"
     #[serde(default = "default_snap_gutter")]
     pub snap_gutter: f64,
+    #[serde(default = "default_ball_border_radius")]
+    pub ball_border_radius: f64,
     pub menu_items: HashMap<String, bool>,
+    #[serde(default)]
+    pub tip_last_version: Option<String>,
+    #[serde(default)]
+    pub tip_expires_at: u64,
 }
 
 fn default_theme() -> String {
@@ -162,6 +178,10 @@ fn default_theme() -> String {
 
 fn default_snap_gutter() -> f64 {
     0.0
+}
+
+fn default_ball_border_radius() -> f64 {
+    50.0
 }
 
 impl Default for BallSettings {
@@ -174,7 +194,10 @@ impl Default for BallSettings {
             locale: "zh".into(),
             theme: default_theme(),
             snap_gutter: default_snap_gutter(),
+            ball_border_radius: default_ball_border_radius(),
             menu_items,
+            tip_last_version: None,
+            tip_expires_at: 0,
         }
     }
 }
@@ -184,9 +207,26 @@ impl BallSettings {
         settings_file(app, "floating-ball-settings.json")
     }
 
+    /// 按首次安装（3 天）与版本更新（1 天）维护按钮悬浮提示有效期；有变更返回 true
+    pub fn sync_tip_window(&mut self, current_ver: &str, now_ms: u64, is_fresh_install: bool) -> bool {
+        if is_fresh_install {
+            self.tip_last_version = Some(current_ver.to_string());
+            self.tip_expires_at = now_ms.saturating_add(TIP_FRESH_INSTALL_MS);
+            return true;
+        }
+        if self.tip_last_version.as_deref() != Some(current_ver) {
+            self.tip_last_version = Some(current_ver.to_string());
+            self.tip_expires_at = now_ms.saturating_add(TIP_UPDATE_MS);
+            return true;
+        }
+        false
+    }
+
     /// 读取设置；文件不存在/损坏时落默认值（与 TS 版 getBallSettings 行为一致）
     pub fn load(app: &AppHandle) -> Self {
         let path = Self::path(app);
+        let current_ver = env!("CARGO_PKG_VERSION");
+        let now_ms = now_millis();
         match fs::read_to_string(&path) {
             Ok(text) => {
                 let mut s: Self = serde_json::from_str(&text).unwrap_or_else(|e| {
@@ -199,10 +239,14 @@ impl BallSettings {
                 for key in MENU_KEYS {
                     s.menu_items.entry(key.to_string()).or_insert(true);
                 }
+                if s.sync_tip_window(current_ver, now_ms, false) {
+                    let _ = s.save(app);
+                }
                 s
             },
             Err(_) => {
-                let defaults = Self::default();
+                let mut defaults = Self::default();
+                defaults.sync_tip_window(current_ver, now_ms, true);
                 let _ = defaults.save(app);
                 defaults
             }
@@ -245,6 +289,10 @@ impl BallSettings {
         if let Some(v) = map.get("snapGutter").and_then(|v| v.as_f64()) {
             // 对齐 Electron 校验：0-80
             next.snap_gutter = v.clamp(0.0, 80.0);
+        }
+        if let Some(v) = map.get("ballBorderRadius").and_then(|v| v.as_f64()) {
+            // 圆角百分比：0（方形）.. 50（圆形）
+            next.ball_border_radius = v.clamp(0.0, 50.0);
         }
         if let Some(items) = map.get("menuItems").and_then(|v| v.as_object()) {
             for key in MENU_KEYS {
@@ -324,5 +372,23 @@ mod tests {
         assert!(!merge_todo_notes(&src, &dest));
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tip_window_fresh_3d_update_1d_and_same_version_keeps() {
+        let now = 1_700_000_000_000u64;
+        let mut s = BallSettings::default();
+        // 新下载：3 天
+        assert!(s.sync_tip_window("2.3.4", now, true));
+        assert_eq!(s.tip_last_version.as_deref(), Some("2.3.4"));
+        assert_eq!(s.tip_expires_at, now + 3 * 24 * 60 * 60 * 1000);
+        // 同版本再次启动：不变
+        assert!(!s.sync_tip_window("2.3.4", now + 10_000, false));
+        assert_eq!(s.tip_expires_at, now + 3 * 24 * 60 * 60 * 1000);
+        // 版本更新：重置为 1 天
+        let later = now + 5 * 24 * 60 * 60 * 1000;
+        assert!(s.sync_tip_window("2.3.5", later, false));
+        assert_eq!(s.tip_last_version.as_deref(), Some("2.3.5"));
+        assert_eq!(s.tip_expires_at, later + 24 * 60 * 60 * 1000);
     }
 }

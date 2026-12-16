@@ -90,6 +90,7 @@ pub fn run() {
             modules::commands::screen::get_screen_scale_factor,
             modules::commands::screen::get_screen_bounds,
             modules::commands::screen::get_all_displays,
+            modules::commands::screen::get_displays_meta,
             modules::commands::app_settings::get_floating_ball_settings,
             modules::commands::app_settings::set_floating_ball_settings,
             modules::commands::app_settings::set_ai_island_settings,
@@ -106,6 +107,7 @@ pub fn run() {
             modules::commands::app_settings::notify_conversion_start,
             modules::commands::app_settings::notify_conversion_done,
             modules::windows::show_about_window,
+            modules::windows::app_window_ready,
             modules::windows::close_about_window,
             modules::windows::show_tools_window,
             modules::tools::list_custom_tools,
@@ -166,6 +168,7 @@ pub fn run() {
             modules::windows::region::emit_preview_audio_level,
             modules::windows::region::push_island_audio_state,
             modules::windows::region::start_region_select,
+            modules::windows::region::region_take_backdrop,
             modules::windows::region::region_selector_ready,
             modules::windows::region::region_switch_monitor,
             modules::windows::region::region_selected,
@@ -202,12 +205,15 @@ pub fn run() {
             // Snipaste 截图贴图
             modules::snipaste::snip_start_capture,
             modules::snipaste::snip_get_session,
+            modules::snipaste::snip_show_overlay,
+            modules::snipaste::snip_hide_overlay,
             modules::snipaste::snip_focus_overlay,
             modules::snipaste::snip_close_overlay,
             modules::snipaste::snip_get_shortcuts,
             modules::snipaste::snip_set_shortcuts,
             modules::snipaste::snip_get_preferences,
             modules::snipaste::snip_set_preferences,
+            modules::snipaste::snip_pick_save_dir,
             modules::snipaste::snip_copy_image,
             modules::snipaste::snip_copy_text,
             modules::snipaste::snip_read_clipboard,
@@ -735,9 +741,8 @@ fn setup_ball_events(app: &tauri::AppHandle) {
     // （面板会抖动提示防重入，不重置计时）。
     let app_menu = app.clone();
     app.listen("floating-ball-contextmenu".to_string(), move |_event| {
-        log::info!("Floating ball right-click → expand menu + trigger cooling");
+        log::info!("Floating ball right-click → expand menu (no cooling)");
         modules::windows::floating_ball::expand_ball(&app_menu);
-        modules::cooling::trigger_from_ball(&app_menu);
     });
 
     app.listen("floating-ball-badge-ready".to_string(), move |_event| {
@@ -780,10 +785,10 @@ fn setup_region_events(app: &tauri::AppHandle) {
         log::info!("Island action: {action}");
         if action == "close" {
             modules::windows::region::hide_floating_island(app_owned2.clone());
-        } else {
-            // 只换名字转发一次（island-action ≠ toolbar-action，不会自递归）
-            let _ = app_owned2.emit("toolbar-action", action.as_str());
+            modules::windows::region::hide_camera_preview_window(&app_owned2);
         }
+        // 始终转发成 toolbar-action（含 "close"：由 HomeView 恢复主窗口显示与状态）
+        let _ = app_owned2.emit("toolbar-action", action.as_str());
     });
 }
 

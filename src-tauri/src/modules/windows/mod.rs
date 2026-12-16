@@ -290,32 +290,36 @@ pub fn open_or_focus(app: &tauri::AppHandle, label: &str, hash_route: &str) {
         .visible(false)
         .transparent(true)
         .shadow(false)
-        // 等页面加载完再显示：首次建窗要初始化 WebView2 浏览器进程（几百 ms~数秒），
-        // 早先 build() 返回就 show()，用户先看到一个背景色空窗、再等 Vue 挂载 ——
-        // 表现为「点开很久才反应、内容还迟迟不出」。Finished 后 show 内容已就绪。
-        // 兜底超时 3s：页面加载失败/资源卡住时也要显示，不能让点击彻底无反应。
-        .on_page_load(|webview, payload| {
-            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
-                show_and_refresh(&webview);
-            }
-        })
+        // 等 Vue 完成 i18n/theme 拉取并挂载渲染首帧后再由 app_window_ready 显示，
+        // 彻底避免 PageLoadEvent::Finished 时 #app 仍空白导致的开窗闪屏；
+        // 保留 1.8s 超时兜底确保异常情况也能显示。
         .build()
     {
         Ok(_win) => {
             let app = app.clone();
             let label_owned = label.to_string();
             tauri::async_runtime::spawn(async move {
-                tokio::time::sleep(std::time::Duration::from_millis(3000)).await;
-                // 3s 仍未显示（页面加载失败/on_page_load 未触发）→ 强制显示
+                tokio::time::sleep(std::time::Duration::from_millis(1800)).await;
                 if let Some(w) = app.get_webview_window(&label_owned) {
                     if !w.is_visible().unwrap_or(false) {
-                        log::warn!("open_or_focus({label_owned}): 页面加载超时，强制显示窗口");
+                        log::warn!("open_or_focus({label_owned}): 首帧就绪超时，兜底显示窗口");
                         show_and_refresh(&w);
                     }
                 }
             });
         }
         Err(e) => log::error!("open_or_focus({label}) failed: {e}"),
+    }
+}
+
+#[tauri::command]
+pub fn app_window_ready(window: tauri::WebviewWindow) {
+    // "main" 窗口启动时故意保持隐藏（仅从悬浮球/托盘主动打开时显示），不自动 show
+    if window.label() == "main" {
+        return;
+    }
+    if !window.is_visible().unwrap_or(true) {
+        show_and_refresh(&window);
     }
 }
 

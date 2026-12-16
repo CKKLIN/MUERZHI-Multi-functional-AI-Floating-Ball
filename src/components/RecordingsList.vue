@@ -211,3 +211,30 @@ function handleOpenFolder(filePath: string) {
     inset -1px -1px 0 rgba(0, 0, 0, 0.1);
 }
 </style>
+
+<style>
+/* 液态磨砂玻璃主题 */
+html[data-theme="glass"] .recordings-list {
+  border-top-color: rgba(255, 255, 255, 0.45);
+}
+html[data-theme="glass"] .recordings-list .recording-row:hover {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.3) 100%);
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  box-shadow:
+    0 4px 14px rgba(45, 40, 90, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+html[data-theme="glass"] .recordings-list .row-btn {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.44) 100%);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-color: rgba(255, 255, 255, 0.82);
+  box-shadow:
+    0 2px 8px rgba(31, 38, 68, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+html[data-theme="glass"] .recordings-list .row-btn:hover:not(.danger) {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0.64) 100%);
+}
+</style>

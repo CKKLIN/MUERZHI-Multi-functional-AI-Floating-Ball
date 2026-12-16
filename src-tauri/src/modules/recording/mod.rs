@@ -933,8 +933,8 @@ async fn run_stop_pipeline(
     log::info!("recording_stop: 合成输入 tracks={tracks:?}，累计 {elapsed_sec}s");
 
     let out_dir = resolve_output_dir(app, options.output_dir.as_deref());
-    let stamp = file_stamp();
-    let final_name = format!("MUERZHI-{stamp}.mp4");
+    let stamp = grab::stamp_ymdhms_millis();
+    let final_name = format!("MUERZHI_{stamp}.mp4");
     let final_path = out_dir.join(&final_name);
     let final_str = final_path.to_string_lossy().to_string();
     log::info!("recording_stop: 成品输出 → {final_str}");
@@ -1018,10 +1018,37 @@ async fn run_stop_pipeline(
                 },
             )
             .collect();
-        crate::modules::media::ffmpeg::merge_multi_screen(app, &inputs, &video_only)
-            .await
-            .map_err(|e| format!("多屏合并失败: {e}"))?;
-        cleanup_video = video_only.clone();
+        match options.region {
+            Some(r) => {
+                let merged_tmp = std::env::temp_dir()
+                    .join(format!("muerzhi_merged_{id}.mp4"))
+                    .to_string_lossy()
+                    .to_string();
+                let _ = std::fs::remove_file(&merged_tmp);
+                crate::modules::media::ffmpeg::merge_multi_screen(app, &inputs, &merged_tmp)
+                    .await
+                    .map_err(|e| format!("多屏合并失败: {e}"))?;
+                let min_x = track_videos.iter().map(|(_, _, b)| b.0).min().unwrap_or(0);
+                let min_y = track_videos.iter().map(|(_, _, b)| b.1).min().unwrap_or(0);
+                let crop = (r.x - min_x, r.y - min_y, r.width, r.height);
+                log::info!(
+                    "cross-screen crop: region=({},{}) {}x{} merged_origin=({},{}) → crop={:?}",
+                    r.x, r.y, r.width, r.height, min_x, min_y, crop
+                );
+                let crop_res =
+                    crate::modules::media::ffmpeg::crop_video(app, &merged_tmp, &video_only, crop)
+                        .await;
+                let _ = std::fs::remove_file(&merged_tmp);
+                crop_res.map_err(|e| format!("跨屏区域裁剪失败: {e}"))?;
+                cleanup_video = video_only.clone();
+            }
+            None => {
+                crate::modules::media::ffmpeg::merge_multi_screen(app, &inputs, &video_only)
+                    .await
+                    .map_err(|e| format!("多屏合并失败: {e}"))?;
+                cleanup_video = video_only.clone();
+            }
+        }
     }
 
     // 2.5) 摄像头画中画叠加（渲染层录的 webm → 主视频左上角/右下角小窗）

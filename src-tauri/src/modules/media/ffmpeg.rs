@@ -291,6 +291,150 @@ pub async fn crop_video(
 
 // ===== GIF 两遍 palette =====
 
+fn has_gif_encoder(bin: &std::path::Path) -> bool {
+    use std::sync::OnceLock;
+    static HAS_GIF: OnceLock<bool> = OnceLock::new();
+    *HAS_GIF.get_or_init(|| {
+        let mut cmd = std::process::Command::new(bin);
+        cmd.args(["-hide_banner", "-encoders"]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        let Ok(out) = cmd.output() else {
+            return false;
+        };
+        let s = String::from_utf8_lossy(&out.stdout);
+        s.lines().any(|line| line.split_whitespace().nth(1) == Some("gif"))
+    })
+}
+
+async fn convert_to_gif_via_png_rust(
+    app: &AppHandle,
+    bin: &std::path::Path,
+    input_path: &str,
+    output_path: &str,
+    width: u32,
+    fps: u32,
+) -> Result<(), String> {
+    let frames_dir = std::env::temp_dir().join(format!(
+        "muerzhi_gif_frames_{}",
+        crate::modules::todo::store::now_ms()
+    ));
+    std::fs::create_dir_all(&frames_dir).map_err(|e| format!("创建 GIF 临时目录失败: {e}"))?;
+    let pattern = frames_dir.join("f_%06d.png");
+
+    let mut cmd = Command::new(bin);
+    cmd.args([
+        "-y",
+        "-i",
+        input_path,
+        "-vf",
+        &format!("fps={fps},scale={width}:-1:flags=lanczos"),
+        "-f",
+        "image2",
+        &pattern.to_string_lossy(),
+    ]);
+    let (child, kill_id) = spawn_with_registry(cmd);
+    let (ok, text) = wait_output(child).await;
+    unregister_conversion(&kill_id);
+    if !ok {
+        let _ = std::fs::remove_dir_all(&frames_dir);
+        return Err(format!("gif extract frames failed: {}", tail(&text)));
+    }
+    emit_progress(app, 50.0, 0);
+
+    let out_owned = output_path.to_string();
+    let dir_clone = frames_dir.clone();
+    let delay = (100 / fps.max(1)).max(2) as u16;
+    let app_prog = app.clone();
+
+    let res = tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let mut entries: Vec<std::path::PathBuf> = std::fs::read_dir(&dir_clone)
+            .map_err(|e| format!("读取 GIF 帧目录失败: {e}"))?
+            .filter_map(|e| e.ok().map(|x| x.path()))
+            .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("png"))
+            .collect();
+        entries.sort();
+        if entries.is_empty() {
+            return Err("未提取到任何视频帧".into());
+        }
+
+        let decode_rgba = |path: &std::path::Path| -> Result<(u16, u16, Vec<u8>), String> {
+            let file = std::fs::File::open(path).map_err(|e| format!("打开帧失败: {e}"))?;
+            let mut dec = png::Decoder::new(std::io::BufReader::new(file));
+            dec.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);
+            let mut reader = dec.read_info().map_err(|e| format!("解析 PNG 帧失败: {e}"))?;
+            let mut buf = vec![0; reader.output_buffer_size()];
+            let info = reader
+                .next_frame(&mut buf)
+                .map_err(|e| format!("解码 PNG 帧失败: {e}"))?;
+            buf.truncate(info.buffer_size());
+            let rgba = match info.color_type {
+                png::ColorType::Rgba => buf,
+                png::ColorType::Rgb => {
+                    let mut out = Vec::with_capacity((info.width * info.height * 4) as usize);
+                    for px in buf.chunks_exact(3) {
+                        out.extend_from_slice(&[px[0], px[1], px[2], 255]);
+                    }
+                    out
+                }
+                png::ColorType::GrayscaleAlpha => {
+                    let mut out = Vec::with_capacity((info.width * info.height * 4) as usize);
+                    for px in buf.chunks_exact(2) {
+                        out.extend_from_slice(&[px[0], px[0], px[0], px[1]]);
+                    }
+                    out
+                }
+                png::ColorType::Grayscale => {
+                    let mut out = Vec::with_capacity((info.width * info.height * 4) as usize);
+                    for &g in &buf {
+                        out.extend_from_slice(&[g, g, g, 255]);
+                    }
+                    out
+                }
+                _ => return Err("不支持的 PNG 像素格式".into()),
+            };
+            Ok((info.width as u16, info.height as u16, rgba))
+        };
+
+        let (w, h, first_rgba) = decode_rgba(&entries[0])?;
+        let out_file = std::fs::File::create(&out_owned).map_err(|e| format!("创建 GIF 文件失败: {e}"))?;
+        let mut encoder = gif::Encoder::new(std::io::BufWriter::new(out_file), w, h, &[])
+            .map_err(|e| format!("初始化 GIF 编码器失败: {e}"))?;
+        encoder
+            .set_repeat(gif::Repeat::Infinite)
+            .map_err(|e| format!("设置 GIF 循环失败: {e}"))?;
+
+        let total = entries.len();
+        for (idx, path) in entries.iter().enumerate() {
+            let mut rgba = if idx == 0 {
+                first_rgba.clone()
+            } else {
+                decode_rgba(path)?.2
+            };
+            let mut frame = gif::Frame::from_rgba_speed(w, h, &mut rgba, 10);
+            frame.delay = delay;
+            encoder
+                .write_frame(&frame)
+                .map_err(|e| format!("写入 GIF 帧失败: {e}"))?;
+            if idx % 10 == 0 {
+                let pct = 50.0 + ((idx + 1) as f64 / total as f64) * 48.0;
+                emit_progress(&app_prog, pct.min(99.0), 0);
+            }
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("GIF 编码任务失败: {e}"));
+
+    let _ = std::fs::remove_dir_all(&frames_dir);
+    res??;
+    emit_progress(app, 100.0, 0);
+    Ok(())
+}
+
 pub async fn convert_to_gif(
     app: &AppHandle,
     input_path: &str,
@@ -301,6 +445,10 @@ pub async fn convert_to_gif(
 ) -> Result<(), String> {
     let bin = ffmpeg_bin(app);
     log::info!("convert_to_gif: {input_path} → {output_path}（width={width}, fps={fps}, duration={duration:?}）");
+    if !has_gif_encoder(&bin) {
+        log::info!("convert_to_gif: 内置 ffmpeg 无 gif 编码器，切换 PNG 序列 + Rust gif 编码通道");
+        return convert_to_gif_via_png_rust(app, &bin, input_path, output_path, width, fps).await;
+    }
     let palette = std::env::temp_dir().join(format!(
         "gif_palette_{}.png",
         crate::modules::todo::store::now_ms()

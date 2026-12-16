@@ -588,7 +588,7 @@ pub use imp::{grab_data_url, grab_data_url_awake, grab_png, monitor_device_names
 
 // ===== 截图存桌面（对齐 Electron take-screenshot）=====
 
-/// 抓主显示器全分辨率一帧，按 `截图_YYYYMMDD_HHmmss.png` 存桌面，返回完整路径
+/// 抓主显示器全分辨率一帧，按 `MUERZHI_YYYYMMDDHHmmssSSS.png` 存桌面，返回完整路径
 #[cfg(feature = "screen-capture")]
 pub fn screenshot_to_desktop(app: &tauri::AppHandle) -> Result<String, String> {
     use tauri::Manager;
@@ -597,10 +597,13 @@ pub fn screenshot_to_desktop(app: &tauri::AppHandle) -> Result<String, String> {
         .path()
         .desktop_dir()
         .map_err(|e| format!("桌面目录不可用: {e}"))?;
-    let name = format!("截图_{}.png", stamp_compact());
+    let name = format!("MUERZHI_{}.png", stamp_ymdhms_millis());
     let path = dir.join(name);
     let png = grab_png(0, 0, 0)?;
-    std::fs::write(&path, png).map_err(|e| format!("截图写入失败: {e}"))?;
+    std::fs::write(&path, &png).map_err(|e| format!("截图写入失败: {e}"))?;
+    if let Err(e) = crate::modules::snipaste::copy_png_bytes_to_clipboard(&png) {
+        log::warn!("主屏截图写入剪贴板失败（文件已保存）: {e}");
+    }
     Ok(path.to_string_lossy().to_string())
 }
 
@@ -627,35 +630,41 @@ pub async fn grab_screen_thumbnail(maxWidth: u32, maxHeight: u32) -> Result<Stri
 /// 选区窗覆盖整个虚拟桌面后，只铺主屏会把主屏画面拉伸到全屏（副屏区域显示的是
 /// 主屏的拉伸内容），用户在副屏选区时看到的画面与实际不符。按屏分块返回，页面
 /// 用 bounds 把每张图画到它在虚拟桌面里的位置。
+pub fn grab_virtual_desktop_backdrop_sync() -> Result<Vec<serde_json::Value>, String> {
+    let count = monitor_device_names().len();
+    let out: Vec<serde_json::Value> = std::thread::scope(|s| {
+        let handles: Vec<_> = (0..count)
+            .map(|i| {
+                s.spawn(move || {
+                    let url = grab_data_url_awake(i).ok()?;
+                    let bounds = imp::monitor_bounds(i).unwrap_or((0, 0, 0, 0));
+                    Some(serde_json::json!({
+                        "dataUrl": url,
+                        "x": bounds.0,
+                        "y": bounds.1,
+                        "width": bounds.2,
+                        "height": bounds.3,
+                    }))
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .filter_map(|h| h.join().ok().flatten())
+            .collect()
+    });
+    if out.is_empty() {
+        Err("所有显示器均抓图失败".to_string())
+    } else {
+        Ok(out)
+    }
+}
+
 #[tauri::command]
 pub async fn grab_virtual_desktop_backdrop() -> Result<Vec<serde_json::Value>, String> {
-    // 逐屏全分辨率 BitBlt + PNG 编码 + base64（4K 屏单张 PNG 数 MB），丢阻塞线程池
-    tokio::task::spawn_blocking(|| {
-        let mut out = Vec::new();
-        let count = monitor_device_names().len();
-        for i in 0..count {
-            // 单块抓失败（待机屏等）不阻断整窗：跳过该屏，页面留透明底
-            let url = match grab_data_url_awake(i) {
-                Ok(u) => u,
-                Err(_) => continue,
-            };
-            let bounds = imp::monitor_bounds(i).unwrap_or((0, 0, 0, 0));
-            out.push(serde_json::json!({
-                "dataUrl": url,
-                "x": bounds.0,
-                "y": bounds.1,
-                "width": bounds.2,
-                "height": bounds.3,
-            }));
-        }
-        if out.is_empty() {
-            Err("所有显示器均抓图失败".to_string())
-        } else {
-            Ok(out)
-        }
-    })
-    .await
-    .map_err(|e| format!("底图抓取任务失败: {e}"))?
+    tokio::task::spawn_blocking(grab_virtual_desktop_backdrop_sync)
+        .await
+        .map_err(|e| format!("底图抓取任务失败: {e}"))?
 }
 
 /// 本地时间 `YYYYMMDD_HHmmss`（对齐 Electron 截图文件名）
@@ -671,6 +680,19 @@ pub fn stamp_compact() -> String {
     let (h, mi, s) = (rem / 3600, (rem % 3600) / 60, rem % 60);
     let (y, m, d) = civil_from_days(days);
     format!("{y:04}{m:02}{d:02}_{h:02}{mi:02}{s:02}")
+}
+
+/// 本地时间戳 `YYYY_MM_DD_HH_mm_ss_SSS`（年月日时分秒毫秒下划线分隔），用于截图/录屏成品统一命名
+pub fn stamp_ymdhms_millis() -> String {
+    let ms = crate::modules::todo::store::now_ms();
+    let local_ms = ms + (local_utc_offset_seconds() as i64) * 1000;
+    let secs = local_ms.div_euclid(1000);
+    let millis = local_ms.rem_euclid(1000);
+    let days = secs.div_euclid(86400);
+    let rem = secs.rem_euclid(86400);
+    let (h, mi, s) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+    let (y, m, d) = civil_from_days(days);
+    format!("{y:04}_{m:02}_{d:02}_{h:02}_{mi:02}_{s:02}_{millis:03}")
 }
 
 #[cfg(windows)]

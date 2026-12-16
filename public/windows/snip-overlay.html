@@ -209,6 +209,8 @@
   let baseImg = new Image();
   let offBase = document.createElement('canvas');
   let offBaseCtx = offBase.getContext('2d', { willReadFrequently: true });
+  let offDim = document.createElement('canvas');
+  let offDimCtx = offDim.getContext('2d');
   let offMosaic = document.createElement('canvas');
   let offBlur = document.createElement('canvas');
   let offEffect = document.createElement('canvas');
@@ -313,6 +315,11 @@
     offEffect.width = targetW;
     offEffect.height = targetH;
     offEffectCtx.clearRect(0, 0, offEffect.width, offEffect.height);
+    offDim.width = targetW;
+    offDim.height = targetH;
+    offDimCtx.drawImage(offBase, 0, 0);
+    offDimCtx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    offDimCtx.fillRect(0, 0, targetW, targetH);
     offMosaic.width = 0;
     offBlur.width = 0;
   }
@@ -360,6 +367,7 @@
     }));
     for (const { m, img } of imgs) {
       offBaseCtx.drawImage(img, m.x, m.y, m.width, m.height);
+      m.dataUrl = '';
     }
     baseImg = { width: targetW, height: targetH };
     buildEffectsFromOffBase(targetW, targetH);
@@ -522,12 +530,7 @@
 
   function render() {
     if (!baseImg.width) return;
-    ctx.clearRect(0, 0, stage.width, stage.height);
-    ctx.drawImage(offBase, 0, 0);
-
-    // 暗色遮罩
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-    ctx.fillRect(0, 0, stage.width, stage.height);
+    ctx.drawImage(offDim, 0, 0);
 
     const activeRect = sel || hoverRect;
     if (activeRect) {
@@ -536,8 +539,8 @@
       ctx.beginPath();
       ctx.rect(r.x, r.y, r.w, r.h);
       ctx.clip();
-      ctx.drawImage(offBase, 0, 0);
-      ctx.drawImage(offEffect, 0, 0);
+      ctx.drawImage(offBase, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h);
+      ctx.drawImage(offEffect, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h);
       for (const s of shapes) {
         if (s.type !== 'mosaic' && s.type !== 'blur' && s.type !== 'eraser') {
           drawShape(ctx, s);
@@ -706,10 +709,7 @@
     return out;
   }
 
-  async function finishCopy() {
-    const out = exportSelectionCanvas();
-    if (!out) return;
-    const pngUrl = out.toDataURL('image/png');
+  function canvasToRgbaBase64(out) {
     const imgData = out.getContext('2d').getImageData(0, 0, out.width, out.height);
     // 将 Uint8ClampedArray 转为 Base64
     let bin = '';
@@ -718,15 +718,34 @@
     for (let i = 0; i < bytes.length; i += chunk) {
       bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
     }
-    const rgbaB64 = btoa(bin);
-    await invoke('snip_copy_image', { rgbaBase64: rgbaB64, width: out.width, height: out.height });
-    await invoke('snip_push_history', { dataUrl: pngUrl, width: out.width, height: out.height });
+    return btoa(bin);
+  }
+
+  function releaseCanvases() {
+    offBase.width = 0;
+    offDim.width = 0;
+    offEffect.width = 0;
+    offMosaic.width = 0;
+    offBlur.width = 0;
+  }
+
+  async function finishCopy() {
+    const out = exportSelectionCanvas();
+    if (!out) return;
+    invoke('snip_hide_overlay').catch(() => {});
+    const pngUrl = out.toDataURL('image/png');
+    await Promise.all([
+      invoke('snip_copy_image', { rgbaBase64: canvasToRgbaBase64(out), width: out.width, height: out.height }),
+      invoke('snip_push_history', { dataUrl: pngUrl, width: out.width, height: out.height }),
+    ]);
+    releaseCanvases();
     await invoke('snip_close_overlay');
   }
 
   async function finishPin() {
     const out = exportSelectionCanvas();
     if (!out) return;
+    invoke('snip_hide_overlay').catch(() => {});
     const pngUrl = out.toDataURL('image/png');
     const r = normRect(sel);
     const cx = r.x + r.w / 2;
@@ -735,15 +754,19 @@
       m => cx >= m.x && cx < m.x + m.width && cy >= m.y && cy < m.y + m.height
     );
     const targetScale = (mon && mon.scaleFactor) || scale;
-    await invoke('snip_push_history', { dataUrl: pngUrl, width: out.width, height: out.height });
-    await invoke('snip_create_pin', {
-      kind: 'image',
-      content: pngUrl,
-      width: Math.round(r.w / targetScale),
-      height: Math.round(r.h / targetScale),
-      x: Math.round(session.virtualX + r.x),
-      y: Math.round(session.virtualY + r.y),
-    });
+    await Promise.all([
+      invoke('snip_copy_image', { rgbaBase64: canvasToRgbaBase64(out), width: out.width, height: out.height }).catch(() => {}),
+      invoke('snip_push_history', { dataUrl: pngUrl, width: out.width, height: out.height }),
+      invoke('snip_create_pin', {
+        kind: 'image',
+        content: pngUrl,
+        width: Math.round(r.w / targetScale),
+        height: Math.round(r.h / targetScale),
+        x: Math.round(session.virtualX + r.x),
+        y: Math.round(session.virtualY + r.y),
+      }),
+    ]);
+    releaseCanvases();
     await invoke('snip_close_overlay');
   }
 
@@ -751,10 +774,14 @@
     const out = exportSelectionCanvas();
     if (!out) return;
     const pngUrl = out.toDataURL('image/png');
-    const saved = await invoke('snip_save_image', { pngDataUrl: pngUrl });
-    await invoke('snip_push_history', { dataUrl: pngUrl, width: out.width, height: out.height });
-    showToast('已保存到桌面: ' + saved.split('\\').pop());
-    setTimeout(() => invoke('snip_close_overlay'), 700);
+    try {
+      const saved = await invoke('snip_save_image', { pngDataUrl: pngUrl });
+      await invoke('snip_push_history', { dataUrl: pngUrl, width: out.width, height: out.height });
+      showToast('已保存: ' + saved.split(/[\\/]/).pop());
+      setTimeout(() => invoke('snip_close_overlay'), 700);
+    } catch (e) {
+      showToast(String(e || '已取消保存'));
+    }
   }
 
   function commitTextInput() {
@@ -1088,10 +1115,16 @@
   (async function bootstrap() {
     initPalettes();
     session = await invoke('snip_get_session');
-    if (!session) return;
+    if (!session) {
+      invoke('snip_show_overlay').catch(() => {});
+      return;
+    }
     scale = session.scaleFactor || window.devicePixelRatio || 1;
     historyList = session.history || [];
     await applyVirtualMonitors();
+    requestAnimationFrame(() => {
+      invoke('snip_show_overlay').catch(() => {});
+    });
   })();
 })();
 </script>

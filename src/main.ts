@@ -28,5 +28,15 @@ app.use(createPinia())
 app.use(router)
 // 统一悬浮提示：v-tip 指令替代原生 title（样式可控 + 滚动容器内不裁剪）
 app.directive('tip', vTip)
-// 先拉齐语言 bundle 与主题偏好再挂载，避免模板闪烁
-Promise.allSettled([initI18n(), initTheme()]).finally(() => app.mount('#app'))
+// 先拉齐语言 bundle 与主题偏好再挂载，避免模板闪烁；首帧绘制后再通知 Rust show 窗口，消除开窗白屏闪动
+Promise.allSettled([initI18n(), initTheme()]).finally(() => {
+  app.mount('#app')
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      const invoke = (window as any).__TAURI__?.core?.invoke
+      if (typeof invoke === 'function') {
+        invoke('app_window_ready').catch(() => {})
+      }
+    })
+  })
+})

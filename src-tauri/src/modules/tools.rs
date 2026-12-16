@@ -31,23 +31,49 @@ pub struct CustomToolItem {
     pub is_builtin: bool,
 }
 
-/// 内置常驻工具列表（不依赖 custom-tools 目录，不可删除）
+const BUILTIN_IMAGE_PROCESSOR_REL: &str = "builtin/image-processor.html";
+const BUILTIN_IMAGE_PROCESSOR_HTML: &str =
+    include_str!("../../../custom-tools/图片视频批量压缩工具.html");
+
+/// 内置常驻工具列表（不依赖 custom-tools 目录，不可删除，随二进制打包）
 pub fn builtin_resident_tools() -> Vec<CustomToolItem> {
-    vec![CustomToolItem {
-        id: "builtin_anti_revoke".to_string(),
-        name: "防撤回助手".to_string(),
-        file_name: "anti-revoke".to_string(),
-        relative_path: "builtin://anti-revoke".to_string(),
-        absolute_path: String::new(),
-        description: Some("支持微信 (3.x/4.x) 与 QQNT 一键开启防撤回补丁与备份还原".to_string()),
-        icon: Some("🛡️".to_string()),
-        width: Some(860.0),
-        height: Some(640.0),
-        modified_time: u64::MAX,
-        file_size: 0,
-        tool_url: None,
-        is_builtin: true,
-    }]
+    let port = crate::modules::agent::server::AgentServer::global()
+        .get_port()
+        .unwrap_or(crate::modules::agent::server::DEFAULT_PORT);
+    vec![
+        CustomToolItem {
+            id: "builtin_anti_revoke".to_string(),
+            name: "防撤回助手".to_string(),
+            file_name: "anti-revoke".to_string(),
+            relative_path: "builtin://anti-revoke".to_string(),
+            absolute_path: String::new(),
+            description: Some("支持微信 (3.x/4.x) 与 QQNT 一键开启防撤回补丁与备份还原".to_string()),
+            icon: Some("🛡️".to_string()),
+            width: Some(860.0),
+            height: Some(640.0),
+            modified_time: u64::MAX,
+            file_size: 0,
+            tool_url: None,
+            is_builtin: true,
+        },
+        CustomToolItem {
+            id: "builtin_image_processor".to_string(),
+            name: "图片与视频批量压缩工具".to_string(),
+            file_name: "image-processor.html".to_string(),
+            relative_path: BUILTIN_IMAGE_PROCESSOR_REL.to_string(),
+            absolute_path: String::new(),
+            description: Some("支持图片与视频批量压缩、格式转换、尺寸调整与离线预览".to_string()),
+            icon: Some("🖼️".to_string()),
+            width: Some(980.0),
+            height: Some(720.0),
+            modified_time: u64::MAX - 1,
+            file_size: BUILTIN_IMAGE_PROCESSOR_HTML.len() as u64,
+            tool_url: Some(format!(
+                "http://127.0.0.1:{port}/custom-tool/{BUILTIN_IMAGE_PROCESSOR_REL}"
+            )),
+            is_builtin: true,
+        },
+    ]
 }
 
 /// 自定义工具根目录：
@@ -233,6 +259,9 @@ pub fn list_custom_tools_sync(app: &AppHandle) -> Vec<CustomToolItem> {
             if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
                 let ext_lower = ext.to_lowercase();
                 if ext_lower == "html" || ext_lower == "htm" {
+                    if path.file_name().and_then(|n| n.to_str()) == Some("图片视频批量压缩工具.html") {
+                        continue;
+                    }
                     if let Some(rel) = path.strip_prefix(&dir).ok().and_then(|p| p.to_str()) {
                         if let Some(tool) = build_tool_item(&path, rel) {
                             tools.push(tool);
@@ -450,6 +479,15 @@ pub fn handle_custom_tool(app: &AppHandle, request: Request<Vec<u8>>) -> Respons
         }
     };
 
+    if decoded_path == BUILTIN_IMAGE_PROCESSOR_REL {
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header("Content-Type", "text/html; charset=utf-8")
+            .header("Access-Control-Allow-Origin", "*")
+            .body(BUILTIN_IMAGE_PROCESSOR_HTML.as_bytes().to_vec())
+            .unwrap();
+    }
+
     let base_dir = tools_dir(app);
     let target = base_dir.join(&decoded_path);
 
@@ -502,6 +540,22 @@ pub fn serve_tool_file_http(app: &AppHandle, raw_path: &str) -> axum::response::
     use axum::response::IntoResponse;
 
     let decoded_path = percent_decode(raw_path.trim_start_matches('/'));
+    if decoded_path == BUILTIN_IMAGE_PROCESSOR_REL {
+        let mut resp = (
+            axum::http::StatusCode::OK,
+            BUILTIN_IMAGE_PROCESSOR_HTML.as_bytes().to_vec(),
+        )
+            .into_response();
+        resp.headers_mut().insert(
+            axum::http::header::CONTENT_TYPE,
+            axum::http::HeaderValue::from_static("text/html; charset=utf-8"),
+        );
+        resp.headers_mut().insert(
+            axum::http::header::ACCESS_CONTROL_ALLOW_ORIGIN,
+            axum::http::HeaderValue::from_static("*"),
+        );
+        return resp;
+    }
     let base_dir = tools_dir(app);
     let target = base_dir.join(&decoded_path);
 

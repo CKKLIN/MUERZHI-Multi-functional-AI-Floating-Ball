@@ -50,6 +50,8 @@ pub struct DragOrigin {
 pub struct BallState {
     /// 66 球左上角（物理像素）
     pub pos: Mutex<Option<(i32, i32)>>,
+    /// 贴边/近边展开时临时内移前的 240 环左上角（收起后复位用）
+    pub pre_expand_ring_pos: Mutex<Option<(i32, i32)>>,
     /// 拖拽起点绝对基准（Some = 拖拽中）
     pub drag: Mutex<Option<DragOrigin>>,
     pub expanded: AtomicBool,
@@ -69,6 +71,7 @@ impl BallState {
         static S: OnceLock<BallState> = std::sync::OnceLock::new();
         S.get_or_init(|| BallState {
             pos: Mutex::new(None),
+            pre_expand_ring_pos: Mutex::new(None),
             drag: Mutex::new(None),
             expanded: AtomicBool::new(false),
             snapped_side: Mutex::new(None),
@@ -269,9 +272,20 @@ fn elastic_out(t: f64) -> f64 {
 /// 用户拖到视觉很贴边了仍不吸附（实测「吸附不了」）。
 fn detect_edge_snap(app: &AppHandle, x: i32, y: i32, w: i32, h: i32) -> Option<SnapSide> {
     let settings = BallSettings::load(app);
+    detect_edge_snap_with_gutter(app, x, y, w, h, settings.snap_gutter)
+}
+
+fn detect_edge_snap_with_gutter(
+    app: &AppHandle,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    snap_gutter: f64,
+) -> Option<SnapSide> {
     let scale = ball_scale_at(app, x, y, w, h);
     let snap = SNAP * scale;
-    let gutter = settings.snap_gutter * scale;
+    let gutter = snap_gutter * scale;
     // 窗口恒环尺寸，贴边语义以 66 球为准：检测点从环左上换回球左上（+half）
     let half = (RING_SIZE - BALL_SIZE) * scale / 2.0;
     let x = x + half.round() as i32;
@@ -391,26 +405,26 @@ fn poll_with_cursor(
             let (x0, y0, x1, y1) = match side {
                 SnapSide::Left => (
                     half_x,
-                    4.0 * scale - s + half_y,
-                    half_x + 44.0 * scale + s,
-                    half_y + 62.0 * scale + s,
+                    10.0 * scale - s + half_y,
+                    half_x + 28.0 * scale + s,
+                    half_y + 56.0 * scale + s,
                 ),
                 SnapSide::Right => (
-                    half_x + 22.0 * scale - s,
-                    4.0 * scale - s + half_y,
+                    half_x + 38.0 * scale - s,
+                    10.0 * scale - s + half_y,
                     half_x + ball,
-                    half_y + 62.0 * scale + s,
+                    half_y + 56.0 * scale + s,
                 ),
                 SnapSide::Top => (
-                    half_x + 4.0 * scale - s,
+                    half_x + 10.0 * scale - s,
                     half_y,
-                    half_x + 62.0 * scale + s,
-                    half_y + 44.0 * scale + s,
+                    half_x + 56.0 * scale + s,
+                    half_y + 28.0 * scale + s,
                 ),
                 SnapSide::Bottom => (
-                    half_x + 4.0 * scale - s,
-                    half_y + 22.0 * scale - s,
-                    half_x + 62.0 * scale + s,
+                    half_x + 10.0 * scale - s,
+                    half_y + 38.0 * scale - s,
+                    half_x + 56.0 * scale + s,
                     half_y + ball,
                 ),
             };
@@ -501,23 +515,55 @@ fn stop_mouse_polling() {
         .store(false, Ordering::SeqCst);
 }
 
+fn glide_ball_window(app: &AppHandle, from: (f64, f64), to: (f64, f64), duration_ms: f64, expect_expanded: bool) {
+    let app = app.clone();
+    let start = std::time::Instant::now();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let state = BallState::global();
+            if state.drag.lock().unwrap().is_some()
+                || state.expanded.load(Ordering::SeqCst) != expect_expanded
+            {
+                break;
+            }
+            let Some(win) = ball_window(&app) else { break };
+            let t = (start.elapsed().as_secs_f64() * 1000.0 / duration_ms).min(1.0);
+            let e = 1.0 - (1.0 - t).powi(3);
+            let nx = from.0 + (to.0 - from.0) * e;
+            let ny = from.1 + (to.1 - from.1) * e;
+            let _ = win.set_position(PhysicalPosition::new(nx.round() as i32, ny.round() as i32));
+            if t >= 1.0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(16)).await;
+        }
+    });
+}
+
 /// show/恢复吸附（对齐 restoreSnapIfNeeded）：优先内存边钉回屏幕边缘，无保存边才位置重判
 pub fn restore_snap_if_needed(app: &AppHandle) {
     let Some(win) = ball_window(app) else { return };
     let state = BallState::global();
     let (x, y) = get_position(&win);
     let (w, h) = get_size(&win);
+    let orig = state.pre_expand_ring_pos.lock().unwrap().take();
+    let (ref_x, ref_y) = orig.map(|(ox, oy)| (ox, oy)).unwrap_or((x as i32, y as i32));
     let mut side = *state.snapped_side.lock().unwrap();
     if side.is_none() {
-        side = detect_edge_snap(app, x as i32, y as i32, w as i32, h as i32);
+        side = detect_edge_snap(app, ref_x, ref_y, w as i32, h as i32);
     }
     if let Some(side) = side {
-        let t = snap_target_for(app, side, x as i32, y as i32, w as i32, h as i32);
+        let t = snap_target_for(app, side, ref_x, ref_y, w as i32, h as i32);
         // 窗口恒定 240：只挪位置（66 球左上语义 → 环左上 = t - (ring-ball)/2），尺寸不变
         let ring = scaled_for_window(app, &win, RING_SIZE, t.0, t.1, w as i32, h as i32);
         let ball = scaled_for_window(app, &win, BALL_SIZE, t.0, t.1, w as i32, h as i32);
         let half = (ring - ball) / 2.0;
-        set_ball_bounds(&win, t.0 as f64 - half, t.1 as f64 - half, ring, ring);
+        let to = (t.0 as f64 - half, t.1 as f64 - half);
+        if (x - to.0).abs() > 1.5 || (y - to.1).abs() > 1.5 {
+            glide_ball_window(app, (x, y), to, 240.0, false);
+        } else {
+            set_ball_bounds(&win, to.0, to.1, ring, ring);
+        }
         let mut pos = state.pos.lock().unwrap();
         *pos = Some(t);
         if let Some(p) = *pos {
@@ -525,6 +571,15 @@ pub fn restore_snap_if_needed(app: &AppHandle) {
         }
         *state.snapped_side.lock().unwrap() = Some(side);
         send_snap_visual(app, Some(side));
+    } else if let Some((ox, oy)) = orig {
+        if (x - ox as f64).abs() > 1.5 || (y - oy as f64).abs() > 1.5 {
+            glide_ball_window(app, (x, y), (ox as f64, oy as f64), 240.0, false);
+        }
+        let ball = scaled_for_window(app, &win, BALL_SIZE, ox, oy, w as i32, h as i32);
+        let half = (w - ball) / 2.0;
+        let restored = ((ox as f64 + half).round() as i32, (oy as f64 + half).round() as i32);
+        *state.pos.lock().unwrap() = Some(restored);
+        save_ball_position(app, restored);
     }
 }
 
@@ -557,6 +612,8 @@ pub fn animate_snap_to_edge(app: &AppHandle, from: (f64, f64), to: (f64, f64), s
     }
     let app = app.clone();
     let start = std::time::Instant::now();
+    let mut visual_sent = false;
+    let _ = app.emit("ball-snap-approach", Option::<SnapSide>::None);
     tauri::async_runtime::spawn(async move {
         loop {
             let Some(win) = ball_window(&app) else { return };
@@ -574,6 +631,11 @@ pub fn animate_snap_to_edge(app: &AppHandle, from: (f64, f64), to: (f64, f64), s
             );
             let half = (ring - ball) / 2.0;
             let t = (start.elapsed().as_secs_f64() * 1000.0 / 420.0).min(1.0);
+            if !visual_sent && t >= 0.25 {
+                visual_sent = true;
+                *BallState::global().snapped_side.lock().unwrap() = Some(side);
+                send_snap_visual(&app, Some(side));
+            }
             let e = elastic_out(t);
             let nx = from.0 + (to.0 - half - from.0) * e;
             let ny = from.1 + (to.1 - half - from.1) * e;
@@ -586,8 +648,10 @@ pub fn animate_snap_to_edge(app: &AppHandle, from: (f64, f64), to: (f64, f64), s
                     let _ = win.set_position(PhysicalPosition::new(final_x.round() as i32, final_y.round() as i32));
                 }
                 let state = BallState::global();
-                *state.snapped_side.lock().unwrap() = Some(side);
-                send_snap_visual(&app, Some(side));
+                if !visual_sent {
+                    *state.snapped_side.lock().unwrap() = Some(side);
+                    send_snap_visual(&app, Some(side));
+                }
                 let mut pos = state.pos.lock().unwrap();
                 *pos = Some((to.0.round() as i32, to.1.round() as i32));
                 if let Some(p) = *pos {
@@ -614,10 +678,24 @@ pub fn expand_ball(app: &AppHandle) {
     state.collapse_scheduled.store(false, Ordering::SeqCst);
     let (wx, wy) = get_position(&win);
     let (ww, wh) = get_size(&win);
-    let cx = wx + ww / 2.0;
-    let cy = wy + wh / 2.0;
+    let (bx, by, bw, bh) = display_bounds_of(app, wx as i32, wy as i32, ww as i32, wh as i32);
+    let min_x = bx as f64;
+    let max_x = (bx + bw) as f64 - ww;
+    let min_y = by as f64;
+    let max_y = (by + bh) as f64 - wh;
+    let clamped_wx = if max_x >= min_x { wx.clamp(min_x, max_x) } else { min_x };
+    let clamped_wy = if max_y >= min_y { wy.clamp(min_y, max_y) } else { min_y };
+    if (clamped_wx - wx).abs() > 1.5 || (clamped_wy - wy).abs() > 1.5 {
+        let mut pre = state.pre_expand_ring_pos.lock().unwrap();
+        if pre.is_none() {
+            *pre = Some((wx.round() as i32, wy.round() as i32));
+        }
+        drop(pre);
+    }
+    let cx = clamped_wx + ww / 2.0;
+    let cy = clamped_wy + wh / 2.0;
     let ball_phys = scaled_for_window(
-        app, &win, BALL_SIZE, wx as i32, wy as i32, ww as i32, wh as i32,
+        app, &win, BALL_SIZE, clamped_wx as i32, clamped_wy as i32, ww as i32, wh as i32,
     );
     // pos 同步为 66 球物理左上角（球心 - 66 球物理半边；collapse_anchor 已随恒定窗口废除）
     *state.pos.lock().unwrap() = Some((
@@ -625,9 +703,11 @@ pub fn expand_ball(app: &AppHandle) {
         (cy - ball_phys / 2.0).round() as i32,
     ));
     log::info!(
-        "ball expand: 窗口({:.0},{:.0}) {}x{}（恒定，无 resize），球心=({:.0},{:.0})",
+        "ball expand: 窗口({:.0},{:.0})→({:.0},{:.0}) {}x{}，球心=({:.0},{:.0})",
         wx,
         wy,
+        clamped_wx,
+        clamped_wy,
         ww,
         wh,
         cx,
@@ -636,6 +716,9 @@ pub fn expand_ball(app: &AppHandle) {
     let _ = win.eval("restartBloom && restartBloom(); void 0;");
     state.expanded.store(true, Ordering::SeqCst);
     let _ = app.emit("ball-state", "expanded");
+    if (clamped_wx - wx).abs() > 1.5 || (clamped_wy - wy).abs() > 1.5 {
+        glide_ball_window(app, (wx, wy), (clamped_wx, clamped_wy), 220.0, true);
+    }
 }
 
 /// 收起成 66 球（对齐 collapseBall 的 920ms 收尾语义：先合拢动画再清 DOM）
@@ -885,6 +968,7 @@ pub fn ball_collapse(app: AppHandle) {
 pub fn ball_drag_start(app: AppHandle, sx: f64, sy: f64, dpr: Option<f64>) {
     let _ = (sx, sy, dpr);
     let Some(win) = ball_window(&app) else { return };
+    *BallState::global().pre_expand_ring_pos.lock().unwrap() = None;
     let (wx, wy) = get_position(&win);
     let (ww, wh) = get_size(&win);
     // 起点偏移用 Rust 光标物理坐标，且以「窗口中心 - 光标」记录（跟随按中心定位，
@@ -965,7 +1049,9 @@ fn start_drag_follow(app: &AppHandle) {
         return;
     }
     let app = app.clone();
+    let snap_gutter = BallSettings::load(&app).snap_gutter;
     tauri::async_runtime::spawn(async move {
+        let mut last_approach: Option<SnapSide> = None;
         loop {
             let Some(o) = *BallState::global().drag.lock().unwrap() else {
                 break;
@@ -990,10 +1076,21 @@ fn start_drag_follow(app: &AppHandle) {
             if (o.w - target).abs() > 0.5 || (o.h - target).abs() > 0.5 {
                 let _ = win.set_size(PhysicalSize::new(w.round() as u32, h.round() as u32));
             }
-            let _ = win.set_position(PhysicalPosition::new(
-                (cx - w / 2.0).round() as i32,
-                (cy - h / 2.0).round() as i32,
-            ));
+            let wx_new = (cx - w / 2.0).round() as i32;
+            let wy_new = (cy - h / 2.0).round() as i32;
+            let _ = win.set_position(PhysicalPosition::new(wx_new, wy_new));
+            let approach = detect_edge_snap_with_gutter(
+                &app,
+                wx_new,
+                wy_new,
+                w.round() as i32,
+                h.round() as i32,
+                snap_gutter,
+            );
+            if approach != last_approach {
+                last_approach = approach;
+                let _ = app.emit("ball-snap-approach", approach);
+            }
             // pos（66 球左上）= 环中心 - 球物理半边（按当前屏 scale）
             let scale_now = target / RING_SIZE;
             let ball_half = BALL_SIZE * scale_now / 2.0;
@@ -1010,6 +1107,9 @@ fn start_drag_follow(app: &AppHandle) {
             }
             crate::modules::cooling::follow_ball(&app);
             tokio::time::sleep(std::time::Duration::from_millis(16)).await;
+        }
+        if last_approach.is_some() {
+            let _ = app.emit("ball-snap-approach", Option::<SnapSide>::None);
         }
         FOLLOW_RUNNING.store(false, Ordering::SeqCst);
     });
@@ -1101,7 +1201,27 @@ fn ball_data_script(app: &AppHandle) -> String {
             )
         })
         .collect();
-    format!("window.__BALL_DATA__ = [{}]; void 0;", items.join(","))
+    let radius_pct = settings.ball_border_radius.clamp(0.0, 50.0).round() as u32;
+    format!(
+        "window.__BALL_DATA__ = [{}]; window.__BALL_RADIUS__ = {}; document.documentElement.style.setProperty('--ball-radius', '{}%'); void 0;",
+        items.join(","),
+        radius_pct,
+        radius_pct
+    )
+}
+
+pub fn is_ball_expanded() -> bool {
+    BallState::global().expanded.load(Ordering::SeqCst)
+}
+
+/// 实时更新悬浮球圆角（0% 方形 ~ 50% 圆形），不重建菜单 SVG
+pub fn update_ball_radius(app: &AppHandle, radius_pct: f64) {
+    if let Some(win) = ball_window(app) {
+        let r = radius_pct.clamp(0.0, 50.0).round() as u32;
+        let _ = win.eval(&format!(
+            "window.__BALL_RADIUS__ = {r}; if (window.setBallRadius) window.setBallRadius({r}); else document.documentElement.style.setProperty('--ball-radius', '{r}%'); void 0;"
+        ));
+    }
 }
 
 /// 散热视觉开关（对齐 setFloatingBallCoolingVisual）：花瓣旋转 + 圆圈冷光静止

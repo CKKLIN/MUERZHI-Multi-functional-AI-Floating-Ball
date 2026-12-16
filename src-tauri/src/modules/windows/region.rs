@@ -42,6 +42,10 @@ pub struct RegionState {
     pub result: Mutex<Option<Region>>,
     /// select-region invoke 是否在等待（防重复选择）
     pub waiting: std::sync::atomic::AtomicBool,
+    /// 预抓取的多屏底图缓存（并行抓图后存入，选区页 0ms 消费）
+    pub backdrop: Mutex<Option<Vec<serde_json::Value>>>,
+    /// 预探测的 UIA/DWM 窗口控件矩形缓存
+    pub ui_rects: Mutex<Vec<crate::modules::snipaste::SnipWindowRect>>,
 }
 
 #[allow(dead_code)]
@@ -52,6 +56,8 @@ impl RegionState {
         S.get_or_init(|| RegionState {
             result: Mutex::new(None),
             waiting: std::sync::atomic::AtomicBool::new(false),
+            backdrop: Mutex::new(None),
+            ui_rects: Mutex::new(Vec::new()),
         })
     }
 }
@@ -133,6 +139,33 @@ fn monitor_index_at(app: &AppHandle, x: i32, y: i32) -> Option<usize> {
             let (mw, mh) = (m.size().width as i32, m.size().height as i32);
             x >= mx && x < mx + mw && y >= my && y < my + mh
         })
+}
+
+fn virtual_desktop_region(app: &AppHandle) -> Region {
+    let Ok(mons) = app.available_monitors() else {
+        return Region { x: 0, y: 0, width: 1920, height: 1080 };
+    };
+    if mons.is_empty() {
+        return Region { x: 0, y: 0, width: 1920, height: 1080 };
+    }
+    let min_x = mons.iter().map(|m| m.position().x).min().unwrap_or(0);
+    let min_y = mons.iter().map(|m| m.position().y).min().unwrap_or(0);
+    let max_r = mons
+        .iter()
+        .map(|m| m.position().x + m.size().width as i32)
+        .max()
+        .unwrap_or(1920);
+    let max_b = mons
+        .iter()
+        .map(|m| m.position().y + m.size().height as i32)
+        .max()
+        .unwrap_or(1080);
+    Region {
+        x: min_x,
+        y: min_y,
+        width: (max_r - min_x).max(1),
+        height: (max_b - min_y).max(1),
+    }
 }
 
 /// 指定下标的显示器 bounds（页面「切到第 N 块屏」用）
@@ -256,12 +289,28 @@ pub async fn start_region_select(app: AppHandle) {
     if let Some(main) = (&app).get_webview_window("main") {
         let _ = main.minimize();
     }
-    // 选区窗**只盖一块屏**（默认鼠标所在屏），不是整个虚拟桌面 —— 见 monitor_under_cursor
-    // 注释：DPI 感知 V2 下跨屏窗口只有单一 DPI 上下文，副屏上框选宽度会偏小。
-    // geometry: builder 的 position/inner_size 吃**逻辑像素**；这里用 set_position/
-    // set_size 走**物理像素**（与 ai_island 同一量纲约定，见 AGENTS.md「量纲」段），
-    // 避免混合 DPI 下二次换算把窗挪错屏/缩错尺寸。
-    let target = monitor_under_cursor(&app);
+    // 覆盖全虚拟桌面（支持跨屏框选与全屏 UIA 控件自动吸附）
+    let target = virtual_desktop_region(&app);
+    let tx = target.x;
+    let ty = target.y;
+    let tw = target.width;
+    let th = target.height;
+    let (ui_rects, backdrop) = tokio::task::spawn_blocking(move || {
+        std::thread::scope(|s| {
+            let h_ui = s.spawn(move || {
+                let global_ui = crate::modules::snipaste::enumerate_all_ui_rects_global();
+                crate::modules::snipaste::clip_rects_to_monitor(&global_ui, tx, ty, tw, th)
+            });
+            let h_bd = s.spawn(crate::modules::recording::grab::grab_virtual_desktop_backdrop_sync);
+            let rects = h_ui.join().unwrap_or_default();
+            let bd = h_bd.join().ok().and_then(|r| r.ok());
+            (rects, bd)
+        })
+    })
+    .await
+    .unwrap_or_else(|_| (Vec::new(), None));
+    *RegionState::global().ui_rects.lock().unwrap() = ui_rects;
+    *RegionState::global().backdrop.lock().unwrap() = backdrop;
     build_region_selector(&app, target, true);
 }
 
@@ -323,20 +372,22 @@ fn build_region_selector(app: &AppHandle, target: Region, first_time: bool) {
 /// 尚未映射时发出的尺寸请求可能被 Win32 忽略或与初始 DPI 上下文打架。
 /// 位置/尺寸直接取该屏的物理值换算成逻辑（物理 / scale）。
 fn do_build_region_selector(app: &AppHandle, target: Region, first_time: bool) {
-    let scale = monitor_scale_of(app, &target);
+    let scale = app
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|m| m.scale_factor())
+        .unwrap_or_else(|| monitor_scale_of(app, &target));
     log::info!(
-        "do_build_region_selector: 目标显示器 ({}, {}) {}x{} scale={scale}",
+        "do_build_region_selector: 全虚拟桌面 ({}, {}) {}x{} scale={scale}",
         target.x, target.y, target.width, target.height
     );
-    // builder 吃逻辑像素。目标屏原点是物理像素；按该屏 scale 换算成逻辑后，
-    // Windows 会再按同一 scale 映射回物理，净效果等于目标物理值。
     let lx = target.x as f64 / scale;
     let ly = target.y as f64 / scale;
     let lw = target.width as f64 / scale;
     let lh = target.height as f64 / scale;
-    // 布局载荷在页面加载完成后注入（build() 后立刻 eval 会打在加载中的文档上，
-    // window.__REGION_ORIGIN__ 丢失 → 页面回退 devicePixelRatio，缩放错）
-    let layout_json = region_origin_json(app, &target, scale);
+    let ui_rects = RegionState::global().ui_rects.lock().unwrap().clone();
+    let layout_json = region_origin_json(app, &target, scale, &ui_rects);
     match WebviewWindowBuilder::new(
         app,
         "region-selector",
@@ -371,6 +422,10 @@ fn do_build_region_selector(app: &AppHandle, target: Region, first_time: bool) {
     .build()
     {
         Ok(win) => {
+            let _ = win.set_position(tauri::PhysicalPosition::new(target.x, target.y));
+            let _ = win.set_size(tauri::PhysicalSize::new(target.width.max(1) as u32, target.height.max(1) as u32));
+            let _ = win.set_position(tauri::PhysicalPosition::new(target.x, target.y));
+            let _ = win.set_size(tauri::PhysicalSize::new(target.width.max(1) as u32, target.height.max(1) as u32));
             let _ = win.set_focus();
             if let (Ok(p), Ok(s)) = (win.outer_position(), win.outer_size()) {
                 log::info!(
@@ -410,6 +465,14 @@ fn do_build_region_selector(app: &AppHandle, target: Region, first_time: bool) {
             }
         }
     }
+}
+
+#[tauri::command]
+pub async fn region_take_backdrop() -> Result<Vec<serde_json::Value>, String> {
+    if let Some(cached) = RegionState::global().backdrop.lock().unwrap().take() {
+        return Ok(cached);
+    }
+    crate::modules::recording::grab::grab_virtual_desktop_backdrop().await
 }
 
 /// 选区页首帧就绪 → 显示窗口
@@ -499,8 +562,13 @@ fn dump_windows(app: &AppHandle, tag: &str) {
 }
 
 
-/// 注入给页面的布局载荷：目标屏原点/尺寸/scale + 全部显示器列表
-fn region_origin_json(app: &AppHandle, target: &Region, scale: f64) -> String {
+/// 注入给页面的布局载荷：目标屏原点/尺寸/scale + 全部显示器列表 + UIA 窗口/控件矩形
+fn region_origin_json(
+    app: &AppHandle,
+    target: &Region,
+    scale: f64,
+    ui_rects: &[crate::modules::snipaste::SnipWindowRect],
+) -> String {
     let mut mons = Vec::new();
     if let Ok(list) = app.available_monitors() {
         for m in list {
@@ -520,6 +588,7 @@ fn region_origin_json(app: &AppHandle, target: &Region, scale: f64) -> String {
         "h": target.height,
         "scale": scale,
         "monitors": mons,
+        "uiRects": ui_rects,
     })
     .to_string()
 }
@@ -572,7 +641,27 @@ pub fn region_selected(
     sourceId: Option<String>,
 ) {
     let monitor = monitor_index_at(&app, x + width / 2, y + height / 2).unwrap_or(0);
-    log::info!("Region selected: {x},{y} {width}x{height}（显示器 #{monitor}，页面 sourceId={sourceId:?}）");
+    let mut display_ids: Vec<usize> = Vec::new();
+    if let Ok(mons) = app.available_monitors() {
+        for (idx, m) in mons.iter().enumerate() {
+            let mx = m.position().x;
+            let my = m.position().y;
+            let mr = mx + m.size().width as i32;
+            let mb = my + m.size().height as i32;
+            let overlap_x = x < mr && (x + width) > mx;
+            let overlap_y = y < mb && (y + height) > my;
+            if overlap_x && overlap_y {
+                display_ids.push(idx);
+            }
+        }
+    }
+    if display_ids.is_empty() {
+        display_ids.push(monitor);
+    }
+    log::info!(
+        "Region selected: {x},{y} {width}x{height}（主落点 #{monitor}，覆盖屏 {:?}，页面 sourceId={sourceId:?}）",
+        display_ids
+    );
     *RegionState::global().result.lock().unwrap() = Some(Region {
         x,
         y,
@@ -587,6 +676,7 @@ pub fn region_selected(
             "width": width,
             "height": height,
             "sourceId": format!("screen:{monitor}"),
+            "displayIds": display_ids,
         }),
     );
     cleanup_region_selector(&app);

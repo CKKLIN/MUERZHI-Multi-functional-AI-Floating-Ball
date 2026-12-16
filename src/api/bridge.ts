@@ -261,6 +261,13 @@ const muerzhiAPI = {
       sourceName: string
       thumbnail: string
     }[]>('get_all_displays'),
+  getDisplaysMeta: () =>
+    cmd<{
+      id: number; label: string
+      bounds: { x: number; y: number; width: number; height: number }
+      scaleFactor: number; size: { width: number; height: number }
+      isPrimary: boolean; sourceId: string | null; sourceName: string; thumbnail: string
+    }[]>('get_displays_meta'),
 
   // ===== Screenshot（P4 实装：Rust DXGI 抓帧存桌面）=====
   takeScreenshot: () => cmd<{ success: boolean; filePath?: string; error?: string }>('take_screenshot'),
@@ -308,8 +315,8 @@ const muerzhiAPI = {
       offSelected = on('region-selected', (payload) => {
         // sourceId 由 Rust 按选区中心所在显示器推导（screen:{下标}）：
         // 曾硬编码 screen:0，在屏幕 2 上框选会录成屏幕 1 的内容
-        const r = payload as { x: number; y: number; width: number; height: number; sourceId?: string }
-        finish({ x: r.x, y: r.y, width: r.width, height: r.height, sourceId: r.sourceId || 'screen:0' })
+        const r = payload as { x: number; y: number; width: number; height: number; sourceId?: string; displayIds?: number[] }
+        finish({ x: r.x, y: r.y, width: r.width, height: r.height, sourceId: r.sourceId || 'screen:0', displayIds: r.displayIds })
       })
       offCancelled = on('region-cancelled', () => finish(null))
       tauriInvoke('start_region_select').catch(() => finish(null))

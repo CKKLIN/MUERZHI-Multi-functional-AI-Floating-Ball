@@ -316,6 +316,11 @@ onMounted(async () => {
 
 /* 截图贴图窗口：清透天蓝（与悬浮球 snip 花瓣 #2D9CDB 对齐） */
 .layout.is-glass.accent-snip {
+  --accent: #2D9CDB;
+  --surface-accent: #2D9CDB;
+  --surface-accent-grad: linear-gradient(135deg, #56B8EE 0%, #2D9CDB 100%);
+  --surface-accent-glow: rgba(45, 156, 219, 0.32);
+  --surface-accent-bg: rgba(45, 156, 219, 0.13);
   --glass-canvas-bg: linear-gradient(155deg, #edf7fd 0%, #e1f1fb 50%, #ebf5fc 100%);
   --glass-orb-1: radial-gradient(circle, rgba(45, 156, 219, 0.36) 0%, rgba(103, 194, 245, 0.14) 58%, transparent 100%);
   --glass-orb-2: radial-gradient(circle, rgba(56, 189, 248, 0.34) 0%, rgba(147, 219, 252, 0.14) 58%, transparent 100%);

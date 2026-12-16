@@ -35,7 +35,9 @@ export interface FloatingBallSettings {
   locale: AppLocale
   theme?: AppTheme
   snapGutter: number
+  ballBorderRadius?: number
   menuItems: Record<BallMenuKey, boolean>
+  tipExpiresAt?: number
 }
 
 export interface AiIslandSettings {
@@ -192,6 +194,7 @@ export interface MuerzhiAPI {
   getScreenScaleFactor: () => Promise<number>
   getScreenBounds: () => Promise<{ x: number; y: number; width: number; height: number }>
   getAllDisplays: () => Promise<{ id: number; label: string; bounds: { x: number; y: number; width: number; height: number }; scaleFactor: number; size: { width: number; height: number }; isPrimary: boolean; sourceId: string | null; sourceName: string; thumbnail: string }[]>
+  getDisplaysMeta: () => Promise<{ id: number; label: string; bounds: { x: number; y: number; width: number; height: number }; scaleFactor: number; size: { width: number; height: number }; isPrimary: boolean; sourceId: string | null; sourceName: string; thumbnail: string }[]>
 
   // Window
   minimizeWindow: () => Promise<void>
@@ -221,7 +224,7 @@ export interface MuerzhiAPI {
   onAudioLevels: (callback: (data: { mic: number; sys: number }) => void) => () => void
 
   // Region selector
-  selectRegion: () => Promise<{ x: number; y: number; width: number; height: number; sourceId: string } | null>
+  selectRegion: () => Promise<{ x: number; y: number; width: number; height: number; sourceId: string; displayIds?: number[] } | null>
   showRegionBorder: (region: { x: number; y: number; width: number; height: number }, audioState?: { micEnabled: boolean; sysEnabled: boolean }) => Promise<void>
   hideRegionBorder: () => Promise<void>
   hideBorderOnly: () => Promise<void>

@@ -784,8 +784,12 @@
 
   async function savePin() {
     if (!payload || payload.kind === 'text' || payload.kind === 'color') return;
-    const saved = await invoke('snip_save_image', { pngDataUrl: canvas.toDataURL('image/png') });
-    showBadge('已保存: ' + saved.split('\\').pop());
+    try {
+      const saved = await invoke('snip_save_image', { pngDataUrl: canvas.toDataURL('image/png') });
+      showBadge('已保存: ' + saved.split(/[\\/]/).pop());
+    } catch (e) {
+      showBadge(String(e || '已取消保存'));
+    }
   }
 
   window.addEventListener('keydown', (e) => {

@@ -77,12 +77,18 @@ pub async fn get_all_displays(app: AppHandle) -> Vec<DisplayInfo> {
     // 每屏一次 BitBlt 抓帧 + PNG 编码 + base64（高分辨率多屏时是秒级重活），
     // 丢进阻塞线程池，别卡住 async worker
     let app2 = app.clone();
-    tokio::task::spawn_blocking(move || build_display_list(&app2))
+    tokio::task::spawn_blocking(move || build_display_list(&app2, true))
         .await
         .unwrap_or_default()
 }
 
-fn build_display_list(app: &AppHandle) -> Vec<DisplayInfo> {
+/// 轻量显示器元数据（不抓缩略图，0ms 返回，供全屏录制下拉列表即时展开）
+#[tauri::command]
+pub fn get_displays_meta(app: AppHandle) -> Vec<DisplayInfo> {
+    build_display_list(&app, false)
+}
+
+fn build_display_list(app: &AppHandle, with_thumbnails: bool) -> Vec<DisplayInfo> {
     let mut displays = Vec::new();
     let Ok(monitors) = app.available_monitors() else {
         return displays;
@@ -126,8 +132,12 @@ fn build_display_list(app: &AppHandle) -> Vec<DisplayInfo> {
             is_primary,
             source_id: Some(format!("screen:{i}")),
             source_name: monitor_name,
-            thumbnail: crate::modules::recording::grab::grab_data_url(wgc_index, THUMB_W, THUMB_H)
-                .unwrap_or_default(),
+            thumbnail: if with_thumbnails {
+                crate::modules::recording::grab::grab_data_url(wgc_index, THUMB_W, THUMB_H)
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            },
         });
     }
     displays

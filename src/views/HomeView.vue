@@ -87,7 +87,7 @@ async function handleStart() {
     }
 
     // 开始录制（Rust：WGC 分段采集 + WASAPI 音频，停止后 ffmpeg 拼接/裁剪/混音）
-    const multiScreen = store.recordingMode === 'allscreens' && store.multiScreenSources.length > 0
+    const multiScreen = store.multiScreenSources.length > 0
       ? store.multiScreenSources
       : undefined
     await recording.startCapture(sourceId, region, undefined, multiScreen)
@@ -197,13 +197,16 @@ watch(activeTab, (tab) => {
 })
 
 async function handleFullscreen() {
-  const sources = await window.muerzhiAPI.getSources(['screen'])
-  const displays = await window.muerzhiAPI.getAllDisplays()
+  if (showScreenDropdown.value) {
+    showScreenDropdown.value = false
+    return
+  }
+  const displays = await window.muerzhiAPI.getDisplaysMeta()
 
-  if (sources.length <= 1 || displays.length <= 1) {
+  if (displays.length <= 1) {
     // 单屏：直接全屏录制
-    if (sources.length > 0) {
-      store.selectedSource = { id: sources[0].id, name: '全屏录制', thumbnail: sources[0].thumbnail }
+    if (displays.length > 0) {
+      store.selectedSource = { id: displays[0].sourceId || 'screen:0', name: '全屏录制', thumbnail: '' }
       store.recordingMode = 'full'
       store.selectedRegion = null
       targetDisplayId.value = undefined
@@ -281,6 +284,19 @@ async function handleSelectRegion() {
   if (region) {
     store.selectedRegion = region
     store.recordingMode = 'region'
+    if (region.displayIds && region.displayIds.length > 1) {
+      const displays = await window.muerzhiAPI.getDisplaysMeta()
+      store.multiScreenSources = region.displayIds
+        .map(idx => {
+          const d = displays[idx]
+          return {
+            sourceId: `screen:${idx}`,
+            bounds: d ? { ...d.bounds } : { x: 0, y: 0, width: 1920, height: 1080 },
+          }
+        })
+    } else {
+      store.multiScreenSources = []
+    }
     store.selectedSource = { id: region.sourceId, name: `区域录制 ${Math.round(region.width)}×${Math.round(region.height)}`, thumbnail: '' }
     // 停止主窗口摄像头流，预览窗口将接管
     if (store.isCameraEnabled && recording.cameraStream.value) {
@@ -861,24 +877,12 @@ watch(() => isConverting.value, (val) => {
 }
 
 .screen-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 10px;
-  background: transparent;
-  border: none;
-  border-radius: 6px;
-  color: var(--text-primary);
-  cursor: pointer;
-  font-size: 13px;
-  transition: background 0.15s;
-  white-space: nowrap;
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 8px 10px; border: none; border-radius: 6px;
+  background: transparent; color: var(--text-primary);
+  font-size: 13px; cursor: pointer; transition: background 0.15s, color 0.15s; white-space: nowrap;
 }
-
-.screen-option:hover {
-  background: var(--bg-hover);
-}
+.screen-option:hover { background: rgba(223, 100, 120, 0.12); color: #c84b61; }
 
 .screen-option svg {
   flex-shrink: 0;
@@ -1030,18 +1034,48 @@ watch(() => isConverting.value, (val) => {
 <style>
 /* 液态磨砂玻璃主题 */
 html[data-theme="glass"] .home .tab-btn,
+html[data-theme="glass"] .home .source-btn,
 html[data-theme="glass"] .home .format-btn,
 html[data-theme="glass"] .home .convert-bubble {
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.3) 100%);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0.34) 100%);
   backdrop-filter: blur(22px) saturate(190%);
   -webkit-backdrop-filter: blur(22px) saturate(190%);
-  border-color: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  border-top-color: rgba(255, 255, 255, 0.94);
+  border-left-color: rgba(255, 255, 255, 0.9);
   box-shadow:
     0 6px 20px rgba(45, 40, 90, 0.06),
     inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 html[data-theme="glass"] .home .tab-btn:hover:not(.active),
+html[data-theme="glass"] .home .source-btn:hover,
 html[data-theme="glass"] .home .format-btn:hover:not(.active) {
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.76) 0%, rgba(255, 255, 255, 0.48) 100%);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.84) 0%, rgba(255, 255, 255, 0.56) 100%);
+  box-shadow:
+    0 8px 24px rgba(45, 40, 90, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98);
+}
+html[data-theme="glass"] .home .source-btn:active {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.45) 0%, rgba(255, 255, 255, 0.28) 100%);
+  transform: translate(0.5px, 0.5px) scale(0.985);
+  box-shadow: inset 0 2px 5px rgba(31, 38, 68, 0.12);
+}
+html[data-theme="glass"] .home .tab-btn.active {
+  background: linear-gradient(145deg, rgba(223, 100, 120, 0.15) 0%, rgba(255, 255, 255, 0.46) 100%);
+  border-color: rgba(223, 100, 120, 0.34);
+  color: var(--text-primary);
+  box-shadow:
+    inset 0 2px 6px rgba(31, 38, 68, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+html[data-theme="glass"] .home .screen-dropdown {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.76) 0%, rgba(255, 255, 255, 0.52) 100%);
+  backdrop-filter: blur(24px) saturate(190%);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.84);
+  border-top-color: rgba(255, 255, 255, 0.96);
+  box-shadow:
+    0 10px 28px rgba(45, 40, 90, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
 }
 </style>

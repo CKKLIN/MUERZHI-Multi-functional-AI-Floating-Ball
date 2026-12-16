@@ -2,6 +2,7 @@
 // TodoPreview.vue —— 只读详情：点卡片进入的"预览"，可看完整图文但不能编辑。
 // 只有右上角「编辑」按钮才切换到可编辑的 TodoEditor。
 import { computed } from 'vue'
+import 'quill/dist/quill.snow.css'
 import { useTodoStore } from '../stores/todo'
 import { t } from '../stores/i18n'
 import { formatTodoDate } from '../utils/todo-date'
@@ -56,7 +57,7 @@ const headingText = computed(() => {
           </span>
         </div>
 
-        <div class="pv-body" v-if="it.content" v-html="it.content"></div>
+        <div class="pv-body ql-editor" v-if="it.content" v-html="it.content"></div>
         <p class="pv-empty" v-else>{{ t('todo.noBody') }}</p>
       </div>
     </div>
@@ -81,7 +82,7 @@ const headingText = computed(() => {
   -webkit-user-select: text;
 }
 .pv-head { display: flex; align-items: center; gap: 10px; }
-.check { width: 22px; height: 22px; border-radius: 11px; border: 1.5px solid var(--border-light); background: var(--bg-surface); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; color: #fff; font-size: 13px; user-select: none; -webkit-user-select: none; }
+.check { width: 22px; height: 22px; border-radius: 6px; border: 1.5px solid var(--border-light); background: var(--bg-surface); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; color: #fff; font-size: 13px; user-select: none; -webkit-user-select: none; }
 .check.on { background: var(--accent); border-color: var(--accent); }
 .pv-heading { font-size: 18px; font-weight: 700; letter-spacing: -0.3px; color: var(--text-primary); user-select: text; -webkit-user-select: text; cursor: text; }
 .pv-heading.struck { text-decoration: line-through; color: var(--text-muted); }
@@ -97,10 +98,26 @@ const headingText = computed(() => {
 .pv-time.reminder { display: inline-flex; align-items: center; gap: 4px; }
 .pv-time.reminder svg { flex-shrink: 0; }
 
-.pv-body { margin-top: 14px; font-size: 14px; line-height: 1.6; color: var(--text-secondary); user-select: text; -webkit-user-select: text; cursor: text; }
-.pv-body :deep(img) { max-width: 100%; border-radius: 10px; }
-.pv-body :deep(p) { margin: 0 0 8px; }
-.pv-body :deep(h1), .pv-body :deep(h2), .pv-body :deep(h3) { color: var(--text-primary); }
-.pv-body :deep(blockquote) { margin: 8px 0; padding-left: 10px; border-left: 3px solid var(--border-light); color: var(--text-muted); }
+.pv-body { margin-top: 14px; font-size: 14px; line-height: 1.72; color: #3d3e46; white-space: pre-wrap; word-break: break-word; user-select: text; -webkit-user-select: text; cursor: text; }
+.pv-body.ql-editor { padding: 0 !important; min-height: 0 !important; height: auto !important; overflow: visible !important; }
+.pv-body :deep(img) { max-width: 100%; border-radius: 8px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08); margin: 4px 0; }
+.pv-body :deep(p) { margin: 0 0 6px; }
+.pv-body :deep(h1) { font-size: 1.5em; margin: 10px 0 6px; color: #1d1d1f; font-weight: 700; }
+.pv-body :deep(h2) { font-size: 1.25em; margin: 10px 0 6px; color: #1d1d1f; font-weight: 700; }
+.pv-body :deep(h3) { font-size: 1.1em; margin: 8px 0 6px; color: #1d1d1f; font-weight: 700; }
+.pv-body :deep(blockquote) { border-left: 3px solid rgba(86, 124, 224, 0.45); margin: 8px 0; padding: 2px 0 2px 12px; color: #6e7180; background: rgba(86, 124, 224, 0.05); border-radius: 0 6px 6px 0; }
+.pv-body :deep(ul), .pv-body :deep(ol) { margin: 6px 0; padding-left: 1.3em; }
+.pv-body :deep(li) { margin-bottom: 2px; }
+.pv-body :deep(a) { color: #567ce0; }
 .pv-empty { margin-top: 14px; color: var(--text-muted); font-size: 13px; user-select: text; -webkit-user-select: text; }
+</style>
+
+<style>
+html[data-theme="glass"] .preview .pv-card {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0.34) 100%) !important;
+  backdrop-filter: blur(22px) saturate(190%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(190%) !important;
+  border-color: rgba(255, 255, 255, 0.78) !important;
+  box-shadow: 0 8px 26px rgba(45, 40, 90, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.92) !important;
+}
 </style>

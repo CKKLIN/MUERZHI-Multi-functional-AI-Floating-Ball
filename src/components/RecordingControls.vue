@@ -401,3 +401,65 @@ const hasSource = computed(() => !!store.selectedSource)
   filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.08));
 }
 </style>
+
+<style>
+/* 液态磨砂玻璃主题 */
+html[data-theme="glass"] .recording-controls {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.52) 0%, rgba(255, 255, 255, 0.28) 100%);
+  backdrop-filter: blur(22px) saturate(190%);
+  -webkit-backdrop-filter: blur(22px) saturate(190%);
+  border-top: 1px solid rgba(255, 255, 255, 0.72);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.45);
+  box-shadow:
+    0 4px 16px rgba(45, 40, 90, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.88);
+}
+
+html[data-theme="glass"] .recording-controls .aux-controls .btn-icon,
+html[data-theme="glass"] .recording-controls .stop-btn {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.68) 0%, rgba(255, 255, 255, 0.4) 100%);
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-top-color: rgba(255, 255, 255, 0.95);
+  border-left-color: rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 3px 10px rgba(31, 38, 68, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+html[data-theme="glass"] .recording-controls .aux-controls .btn-icon:hover:not(:disabled),
+html[data-theme="glass"] .recording-controls .stop-btn:hover:not(:disabled) {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.86) 0%, rgba(255, 255, 255, 0.58) 100%);
+  box-shadow:
+    0 6px 16px rgba(31, 38, 68, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98);
+}
+
+html[data-theme="glass"] .recording-controls .aux-controls .btn-icon.active {
+  background: linear-gradient(145deg, rgba(252, 228, 236, 0.84) 0%, rgba(248, 187, 208, 0.58) 100%);
+  border-color: rgba(242, 136, 153, 0.52);
+  border-top-color: rgba(255, 255, 255, 0.88);
+  box-shadow:
+    0 4px 12px rgba(223, 100, 120, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.88);
+}
+
+html[data-theme="glass"] .recording-controls .aux-controls .btn-icon.active:hover:not(:disabled) {
+  background: linear-gradient(145deg, rgba(253, 224, 232, 0.92) 0%, rgba(248, 192, 208, 0.72) 100%);
+}
+
+html[data-theme="glass"] .recording-controls .record-btn {
+  border-color: rgba(255, 255, 255, 0.45);
+  border-top-color: rgba(255, 255, 255, 0.65);
+  box-shadow:
+    0 4px 16px rgba(223, 100, 120, 0.34),
+    inset 0 1px 1px rgba(255, 255, 255, 0.52);
+}
+
+html[data-theme="glass"] .recording-controls .record-btn:hover:not(:disabled) {
+  background: linear-gradient(145deg, rgba(253, 242, 244, 0.92) 0%, rgba(247, 221, 226, 0.78) 100%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+</style>

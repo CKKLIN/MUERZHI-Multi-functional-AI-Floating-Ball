@@ -98,12 +98,19 @@ impl Default for TodoSettings {
     }
 }
 
+fn todo_data_dir(app: &AppHandle) -> PathBuf {
+    use tauri::Manager;
+    app.path()
+        .app_data_dir()
+        .unwrap_or_else(|_| PathBuf::from("."))
+}
+
 fn notes_path(app: &AppHandle) -> PathBuf {
-    crate::modules::settings::settings_file(app, "todo-notes.json")
+    todo_data_dir(app).join("todo-notes.json")
 }
 
 fn settings_path(app: &AppHandle) -> PathBuf {
-    crate::modules::settings::settings_file(app, "todo-settings.json")
+    todo_data_dir(app).join("todo-settings.json")
 }
 
 pub fn now_ms() -> i64 {
