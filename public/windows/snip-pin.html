@@ -109,6 +109,16 @@
     font-size: 10px; pointer-events: none; opacity: 0; transition: opacity 0.2s;
   }
   #badge.show { opacity: 1; }
+  #colorPickTip {
+    position: fixed; z-index: 48; display: none; align-items: center; gap: 6px;
+    padding: 4px 8px; border-radius: 999px; pointer-events: none;
+    background: rgba(15, 23, 42, 0.88); color: #f8fafc;
+    font-family: Consolas, monospace; font-size: 11px; font-weight: 600;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.28);
+  }
+  #colorPickTip .cp-swatch {
+    width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid #ffffff; display: inline-block;
+  }
 
   /* 8向等比缩放热区 */
   .rh { position: absolute; z-index: 20; }
@@ -139,12 +149,13 @@
 </div>
 
 <div id="badge"></div>
-<textarea id="textInput" rows="1" style="position:fixed;z-index:45;display:none;min-width:90px;min-height:26px;padding:3px 6px;border:1.5px dashed #2563eb;border-radius:4px;background:rgba(255,255,255,0.88);color:#ef4444;font-family:'Segoe UI',sans-serif;font-size:16px;font-weight:600;outline:none;resize:both;"></textarea>
+<div id="colorPickTip"><span class="cp-swatch" id="cpSwatch"></span><span id="cpHex">#000000</span></div>
+<textarea id="textInput" rows="1" style="position:fixed;z-index:45;display:none;min-width:86px;min-height:24px;padding:2px 4px;border:1.5px dashed #2563eb;border-radius:4px;background:rgba(255,255,255,0.88);color:#ef4444;font-family:'Segoe UI',sans-serif;font-size:16px;font-weight:600;line-height:1.25;outline:none;resize:both;overflow:hidden;"></textarea>
 
 <script>
 (function() {
   const { invoke } = window.__TAURI__.core;
-  const { listen } = window.__TAURI__.event;
+  const { listen, emit } = window.__TAURI__.event;
   const { getCurrentWebviewWindow } = window.__TAURI__.webviewWindow;
   const { LogicalPosition, LogicalSize } = window.__TAURI__.dpi;
   const appWin = getCurrentWebviewWindow();
@@ -177,17 +188,28 @@
   const PAD2 = 56;
   let annoTool = 'pen';
   let strokeColor = '#ef4444';
-  let strokeWidth = 4;
+  let strokeWidth = 2;
   let strokes = [];
   let redoStack = [];
   let drawing = null;
+  let selectedStrokeIdx = -1;
+  let strokeDrag = null;
+  let eyedropperMode = false;
+  let lastCanvasPt = null;
+  let isExportingClean = false;
+
+  const colorPickTip = document.getElementById('colorPickTip');
+  const cpSwatch = document.getElementById('cpSwatch');
+  const cpHex = document.getElementById('cpHex');
 
   const offBase = document.createElement('canvas');
-  const offBaseCtx = offBase.getContext('2d');
+  const offBaseCtx = offBase.getContext('2d', { willReadFrequently: true });
   const offMosaic = document.createElement('canvas');
   const offBlur = document.createElement('canvas');
   const offEffect = document.createElement('canvas');
   const offEffectCtx = offEffect.getContext('2d');
+  const offSample = document.createElement('canvas');
+  const offSampleCtx = offSample.getContext('2d');
 
   function showBadge(txt) {
     badge.textContent = txt;
@@ -232,16 +254,135 @@
     bCtx.filter = 'none';
   }
 
+  function drawPinStroke(c, s) {
+    c.save();
+    c.strokeStyle = s.c || '#ef4444';
+    c.fillStyle = s.c || '#ef4444';
+    c.lineWidth = s.strokeW !== undefined ? s.strokeW : (s.w || 4);
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    if (s.t === 'pen' || s.t === 'marker') {
+      if (s.t === 'marker') {
+        c.globalAlpha = 0.42;
+        c.lineWidth = (s.w || 4) * 2.6;
+      }
+      if (s.pts && s.pts.length) {
+        c.beginPath();
+        c.moveTo(s.pts[0].x, s.pts[0].y);
+        for (let i = 1; i < s.pts.length; i++) c.lineTo(s.pts[i].x, s.pts[i].y);
+        c.stroke();
+      }
+    } else if (s.t === 'rect') {
+      c.strokeRect(s.x, s.y, s.w, s.h);
+    } else if (s.t === 'ellipse') {
+      c.beginPath();
+      c.ellipse(s.x + s.w / 2, s.y + s.h / 2, Math.abs(s.w / 2), Math.abs(s.h / 2), 0, 0, Math.PI * 2);
+      c.stroke();
+    } else if (s.t === 'line') {
+      c.beginPath();
+      c.moveTo(s.x1, s.y1);
+      c.lineTo(s.x2, s.y2);
+      c.stroke();
+    } else if (s.t === 'arrow') {
+      const dx = s.x2 - s.x1, dy = s.y2 - s.y1;
+      const len = Math.hypot(dx, dy);
+      if (len >= 2) {
+        const lw = s.w || 4;
+        const ux = dx / len, uy = dy / len;
+        const nx = -uy, ny = ux;
+        const headLen = Math.min(len * 0.65, Math.max(12, lw * 3.8));
+        const neckLen = headLen * 0.72;
+        const barbW = headLen * 0.42;
+        const tailHalf = Math.max(0.8, lw * 0.22);
+        const neckHalf = Math.max(1.8, lw * 0.72);
+        const neckX = s.x2 - ux * neckLen, neckY = s.y2 - uy * neckLen;
+        const baseHeadX = s.x2 - ux * headLen, baseHeadY = s.y2 - uy * headLen;
+        c.beginPath();
+        c.moveTo(s.x1 + nx * tailHalf, s.y1 + ny * tailHalf);
+        c.lineTo(neckX + nx * neckHalf, neckY + ny * neckHalf);
+        c.lineTo(baseHeadX + nx * barbW, baseHeadY + ny * barbW);
+        c.lineTo(s.x2, s.y2);
+        c.lineTo(baseHeadX - nx * barbW, baseHeadY - ny * barbW);
+        c.lineTo(neckX - nx * neckHalf, neckY - ny * neckHalf);
+        c.lineTo(s.x1 - nx * tailHalf, s.y1 - ny * tailHalf);
+        c.closePath();
+        c.fill();
+      }
+    } else if (s.t === 'text') {
+      const fs = s.fontSize || Math.max(14, (s.w || 4) * 3 + 8);
+      c.font = `600 ${fs}px "Segoe UI", sans-serif`;
+      c.textBaseline = 'top';
+      (s.text || '').split('\n').forEach((line, idx) => {
+        c.fillText(line, s.x, s.y + idx * fs * 1.25);
+      });
+    }
+    c.restore();
+  }
+
+  function strokeSamplePoints(pts, step) {
+    if (!pts || pts.length === 0) return [];
+    const out = [pts[0]];
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const dist = Math.hypot(b.x - a.x, b.y - a.y);
+      if (dist > step) {
+        const n = Math.ceil(dist / step);
+        for (let k = 1; k < n; k++) {
+          const t = k / n;
+          out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+        }
+      }
+      out.push(b);
+    }
+    return out;
+  }
+
+  function buildCompositeEffectSource(type) {
+    const cw = offBase.width, ch = offBase.height;
+    if (!cw || !ch) return null;
+    offSample.width = cw;
+    offSample.height = ch;
+    offSampleCtx.clearRect(0, 0, cw, ch);
+    offSampleCtx.drawImage(offBase, 0, 0);
+    offSampleCtx.drawImage(offEffect, 0, 0);
+    const out = document.createElement('canvas');
+    out.width = cw;
+    out.height = ch;
+    const oCtx = out.getContext('2d');
+    if (type === 'mosaic') {
+      const mw = Math.max(1, Math.floor(cw / 10));
+      const mh = Math.max(1, Math.floor(ch / 10));
+      const tiny = document.createElement('canvas');
+      tiny.width = mw; tiny.height = mh;
+      tiny.getContext('2d').drawImage(offSample, 0, 0, mw, mh);
+      oCtx.imageSmoothingEnabled = false;
+      oCtx.drawImage(tiny, 0, 0, cw, ch);
+    } else {
+      oCtx.filter = 'blur(8px)';
+      oCtx.drawImage(offSample, 0, 0);
+      oCtx.filter = 'none';
+    }
+    return out;
+  }
+
   function rebuildPixelEffects() {
     if (!offEffect.width || !offEffect.height) return;
     offEffectCtx.clearRect(0, 0, offEffect.width, offEffect.height);
-    for (const s of strokes) {
+    const list = drawing ? [...strokes, drawing] : strokes;
+    let hasVectorBefore = false;
+    for (const s of list) {
       if (s.t === 'mosaic' || s.t === 'blur') {
-        if (s.t === 'mosaic') ensureMosaic();
-        else ensureBlur();
-        const src = s.t === 'mosaic' ? offMosaic : offBlur;
+        let src;
+        if (hasVectorBefore) {
+          src = buildCompositeEffectSource(s.t);
+        } else {
+          if (s.t === 'mosaic') ensureMosaic();
+          else ensureBlur();
+          src = s.t === 'mosaic' ? offMosaic : offBlur;
+        }
         const r = Math.max(6, (s.w || 4) * 2.2);
-        for (const p of s.pts) {
+        const pts = strokeSamplePoints(s.pts, Math.max(3, r * 0.45));
+        for (const p of pts) {
           offEffectCtx.save();
           offEffectCtx.beginPath();
           offEffectCtx.arc(p.x, p.y, r, 0, Math.PI * 2);
@@ -251,16 +392,175 @@
         }
       } else if (s.t === 'eraser') {
         const r = Math.max(6, (s.w || 4) * 2.2);
+        const pts = strokeSamplePoints(s.pts, Math.max(3, r * 0.45));
         offEffectCtx.save();
         offEffectCtx.globalCompositeOperation = 'destination-out';
-        for (const p of s.pts) {
+        for (const p of pts) {
           offEffectCtx.beginPath();
           offEffectCtx.arc(p.x, p.y, r, 0, Math.PI * 2);
           offEffectCtx.fill();
         }
         offEffectCtx.restore();
+      } else {
+        drawPinStroke(offEffectCtx, s);
+        hasVectorBefore = true;
       }
     }
+  }
+
+  function getStrokeBounds(s) {
+    if (!s || s.t === 'mosaic' || s.t === 'blur' || s.t === 'eraser') return null;
+    if (s.t === 'rect' || s.t === 'ellipse') {
+      return { x: Math.min(s.x, s.x + s.w), y: Math.min(s.y, s.y + s.h), w: Math.max(4, Math.abs(s.w)), h: Math.max(4, Math.abs(s.h)) };
+    }
+    if (s.t === 'line' || s.t === 'arrow') {
+      const minX = Math.min(s.x1, s.x2), minY = Math.min(s.y1, s.y2);
+      const maxX = Math.max(s.x1, s.x2), maxY = Math.max(s.y1, s.y2);
+      return { x: minX, y: minY, w: Math.max(8, maxX - minX), h: Math.max(8, maxY - minY) };
+    }
+    if ((s.t === 'pen' || s.t === 'marker') && s.pts && s.pts.length) {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const p of s.pts) {
+        if (p.x < minX) minX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y > maxY) maxY = p.y;
+      }
+      return { x: minX, y: minY, w: Math.max(8, maxX - minX), h: Math.max(8, maxY - minY) };
+    }
+    if (s.t === 'text') {
+      const fs = s.fontSize || Math.max(14, (s.w || 4) * 3 + 8);
+      ctx.save();
+      ctx.font = `600 ${fs}px "Segoe UI", sans-serif`;
+      const lines = (s.text || '').split('\n');
+      let maxW = 20;
+      for (const line of lines) maxW = Math.max(maxW, ctx.measureText(line).width);
+      ctx.restore();
+      return { x: s.x, y: s.y, w: maxW, h: Math.max(fs * 1.25, lines.length * fs * 1.25) };
+    }
+    return null;
+  }
+
+  function distToSegment(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1, dy = y2 - y1;
+    const len2 = dx * dx + dy * dy;
+    if (len2 <= 1e-6) return Math.hypot(px - x1, py - y1);
+    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2));
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+  }
+
+  function hitStrokeHandle(px, py) {
+    if (selectedStrokeIdx < 0 || selectedStrokeIdx >= strokes.length) return null;
+    const s = strokes[selectedStrokeIdx];
+    const b = getStrokeBounds(s);
+    if (!b) return null;
+    const pad = 8;
+    const pts = s.t === 'text'
+      ? [
+          { k: 'nw', x: b.x, y: b.y },
+          { k: 'ne', x: b.x + b.w, y: b.y },
+          { k: 'sw', x: b.x, y: b.y + b.h },
+          { k: 'se', x: b.x + b.w, y: b.y + b.h },
+        ]
+      : [
+          { k: 'nw', x: b.x, y: b.y },
+          { k: 'ne', x: b.x + b.w, y: b.y },
+          { k: 'sw', x: b.x, y: b.y + b.h },
+          { k: 'se', x: b.x + b.w, y: b.y + b.h },
+          { k: 'n', x: b.x + b.w / 2, y: b.y },
+          { k: 's', x: b.x + b.w / 2, y: b.y + b.h },
+          { k: 'w', x: b.x, y: b.y + b.h / 2 },
+          { k: 'e', x: b.x + b.w, y: b.y + b.h / 2 },
+        ];
+    for (const c of pts) {
+      if (Math.abs(px - c.x) <= pad && Math.abs(py - c.y) <= pad) return c.k;
+    }
+    return null;
+  }
+
+  function hitSelectedStrokeBody(px, py) {
+    if (selectedStrokeIdx < 0 || selectedStrokeIdx >= strokes.length) return false;
+    const s = strokes[selectedStrokeIdx];
+    const b = getStrokeBounds(s);
+    if (!b) return false;
+    const tol = 8;
+    if (s.t === 'line' || s.t === 'arrow') {
+      return distToSegment(px, py, s.x1, s.y1, s.x2, s.y2) <= tol + 4;
+    }
+    return px >= b.x - tol && px <= b.x + b.w + tol && py >= b.y - tol && py <= b.y + b.h + tol;
+  }
+
+  function handleCursor(dir) {
+    if (dir === 'nw' || dir === 'se') return 'nwse-resize';
+    if (dir === 'ne' || dir === 'sw') return 'nesw-resize';
+    if (dir === 'n' || dir === 's') return 'ns-resize';
+    if (dir === 'w' || dir === 'e') return 'ew-resize';
+    return 'crosshair';
+  }
+
+  function moveStrokeBy(s, orig, dx, dy) {
+    if (s.t === 'rect' || s.t === 'ellipse' || s.t === 'text') {
+      s.x = orig.x + dx; s.y = orig.y + dy;
+    } else if (s.t === 'line' || s.t === 'arrow') {
+      s.x1 = orig.x1 + dx; s.y1 = orig.y1 + dy;
+      s.x2 = orig.x2 + dx; s.y2 = orig.y2 + dy;
+    } else if (s.pts && orig.pts) {
+      s.pts = orig.pts.map(p => ({ x: p.x + dx, y: p.y + dy }));
+    }
+  }
+
+  function scaleStrokeAroundAnchor(s, orig, origBox, dir, px, py) {
+    if (s.t === 'text') {
+      const ax = dir.includes('w') ? origBox.x + origBox.w : origBox.x;
+      const ay = dir.includes('n') ? origBox.y + origBox.h : origBox.y;
+      const sx = Math.abs(px - ax) / Math.max(8, origBox.w);
+      const sy = Math.abs(py - ay) / Math.max(8, origBox.h);
+      const k = Math.max(0.15, Math.max(sx, sy));
+      const baseFs = orig.fontSize || Math.max(14, (orig.w || 4) * 3 + 8);
+      s.x = ax + (orig.x - ax) * k;
+      s.y = ay + (orig.y - ay) * k;
+      s.fontSize = Math.max(8, baseFs * k);
+      return;
+    }
+
+    const minSz = 6;
+    let nx = origBox.x, ny = origBox.y, nw = origBox.w, nh = origBox.h;
+    if (dir.includes('w')) {
+      const right = origBox.x + origBox.w;
+      nx = Math.min(px, right - minSz);
+      nw = right - nx;
+    } else if (dir.includes('e')) {
+      nw = Math.max(minSz, px - origBox.x);
+    }
+    if (dir.includes('n')) {
+      const bottom = origBox.y + origBox.h;
+      ny = Math.min(py, bottom - minSz);
+      nh = bottom - ny;
+    } else if (dir.includes('s')) {
+      nh = Math.max(minSz, py - origBox.y);
+    }
+
+    if (s.t === 'rect' || s.t === 'ellipse') {
+      s.x = nx; s.y = ny; s.w = nw; s.h = nh;
+    } else if (s.t === 'line' || s.t === 'arrow') {
+      const rx = origBox.w > 0.5 ? nw / origBox.w : 1;
+      const ry = origBox.h > 0.5 ? nh / origBox.h : 1;
+      s.x1 = nx + (orig.x1 - origBox.x) * rx;
+      s.y1 = ny + (orig.y1 - origBox.y) * ry;
+      s.x2 = nx + (orig.x2 - origBox.x) * rx;
+      s.y2 = ny + (orig.y2 - origBox.y) * ry;
+    } else if (s.pts && orig.pts) {
+      const rx = origBox.w > 0.5 ? nw / origBox.w : 1;
+      const ry = origBox.h > 0.5 ? nh / origBox.h : 1;
+      s.pts = orig.pts.map(p => ({ x: nx + (p.x - origBox.x) * rx, y: ny + (p.y - origBox.y) * ry }));
+    }
+  }
+
+  function setEyedropper(active) {
+    eyedropperMode = !!active;
+    canvas.style.cursor = eyedropperMode ? 'crosshair' : (annotating ? 'crosshair' : '');
+    if (!eyedropperMode && colorPickTip) colorPickTip.style.display = 'none';
+    emit('snip-pin-eyedropper-state', { id: pinId, active: eyedropperMode }).catch(() => {});
   }
 
   function redrawCanvas() {
@@ -293,78 +593,55 @@
       offEffect.height = ch;
       offMosaic.width = 0;
       offBlur.width = 0;
-      rebuildPixelEffects();
     }
+    rebuildPixelEffects();
 
     ctx.clearRect(0, 0, cw, ch);
     ctx.drawImage(offBase, 0, 0);
     ctx.drawImage(offEffect, 0, 0);
 
-    const drawList = drawing ? [...strokes, drawing] : strokes;
-    for (const s of drawList) {
-      if (s.t === 'mosaic' || s.t === 'blur' || s.t === 'eraser') continue;
+    if (!isExportingClean && annotating && !eyedropperMode && lastCanvasPt && (annoTool === 'eraser' || annoTool === 'mosaic' || annoTool === 'blur')) {
+      const br = Math.max(6, strokeWidth * 2.2);
       ctx.save();
-      ctx.strokeStyle = s.c || '#ef4444';
-      ctx.fillStyle = s.c || '#ef4444';
-      ctx.lineWidth = s.strokeW !== undefined ? s.strokeW : (s.w || 4);
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      if (s.t === 'pen' || s.t === 'marker') {
-        if (s.t === 'marker') {
-          ctx.globalAlpha = 0.42;
-          ctx.lineWidth = (s.w || 4) * 2.6;
-        }
-        if (s.pts.length) {
-          ctx.beginPath();
-          ctx.moveTo(s.pts[0].x, s.pts[0].y);
-          for (let i = 1; i < s.pts.length; i++) ctx.lineTo(s.pts[i].x, s.pts[i].y);
-          ctx.stroke();
-        }
-      } else if (s.t === 'rect') {
-        ctx.strokeRect(s.x, s.y, s.w, s.h);
-      } else if (s.t === 'ellipse') {
-        ctx.beginPath();
-        ctx.ellipse(s.x + s.w / 2, s.y + s.h / 2, Math.abs(s.w / 2), Math.abs(s.h / 2), 0, 0, Math.PI * 2);
-        ctx.stroke();
-      } else if (s.t === 'line') {
-        ctx.beginPath();
-        ctx.moveTo(s.x1, s.y1);
-        ctx.lineTo(s.x2, s.y2);
-        ctx.stroke();
-      } else if (s.t === 'arrow') {
-        const dx = s.x2 - s.x1, dy = s.y2 - s.y1;
-        const len = Math.hypot(dx, dy);
-        if (len >= 2) {
-          const lw = s.w || 4;
-          const ux = dx / len, uy = dy / len;
-          const nx = -uy, ny = ux;
-          const headLen = Math.min(len * 0.65, Math.max(12, lw * 3.8));
-          const neckLen = headLen * 0.72;
-          const barbW = headLen * 0.42;
-          const tailHalf = Math.max(0.8, lw * 0.22);
-          const neckHalf = Math.max(1.8, lw * 0.72);
-          const neckX = s.x2 - ux * neckLen, neckY = s.y2 - uy * neckLen;
-          const baseHeadX = s.x2 - ux * headLen, baseHeadY = s.y2 - uy * headLen;
-          ctx.beginPath();
-          ctx.moveTo(s.x1 + nx * tailHalf, s.y1 + ny * tailHalf);
-          ctx.lineTo(neckX + nx * neckHalf, neckY + ny * neckHalf);
-          ctx.lineTo(baseHeadX + nx * barbW, baseHeadY + ny * barbW);
-          ctx.lineTo(s.x2, s.y2);
-          ctx.lineTo(baseHeadX - nx * barbW, baseHeadY - ny * barbW);
-          ctx.lineTo(neckX - nx * neckHalf, neckY - ny * neckHalf);
-          ctx.lineTo(s.x1 - nx * tailHalf, s.y1 - ny * tailHalf);
-          ctx.closePath();
-          ctx.fill();
-        }
-      } else if (s.t === 'text') {
-        const fs = Math.max(14, (s.w || 4) * 3 + 8);
-        ctx.font = `600 ${fs}px "Segoe UI", sans-serif`;
-        ctx.textBaseline = 'top';
-        (s.text || '').split('\n').forEach((line, idx) => {
-          ctx.fillText(line, s.x, s.y + idx * fs * 1.25);
-        });
-      }
+      ctx.beginPath();
+      ctx.arc(lastCanvasPt.x, lastCanvasPt.y, br, 0, Math.PI * 2);
+      ctx.strokeStyle = annoTool === 'eraser' ? 'rgba(239, 68, 68, 0.85)' : 'rgba(59, 130, 246, 0.85)';
+      ctx.fillStyle = annoTool === 'eraser' ? 'rgba(255, 255, 255, 0.25)' : 'rgba(59, 130, 246, 0.12)';
+      ctx.lineWidth = 1.4;
+      ctx.fill();
+      ctx.stroke();
       ctx.restore();
+    }
+
+    if (!isExportingClean && annotating && selectedStrokeIdx >= 0 && strokes[selectedStrokeIdx]) {
+      const selStroke = strokes[selectedStrokeIdx];
+      const sb = getStrokeBounds(selStroke);
+      if (sb) {
+        ctx.save();
+        ctx.strokeStyle = '#3b82f6';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 3]);
+        ctx.strokeRect(sb.x, sb.y, sb.w, sb.h);
+        ctx.setLineDash([]);
+        const chs = 4;
+        const pts = selStroke.t === 'text'
+          ? [
+              [sb.x, sb.y], [sb.x + sb.w, sb.y],
+              [sb.x, sb.y + sb.h], [sb.x + sb.w, sb.y + sb.h],
+            ]
+          : [
+              [sb.x, sb.y], [sb.x + sb.w / 2, sb.y], [sb.x + sb.w, sb.y],
+              [sb.x + sb.w, sb.y + sb.h / 2], [sb.x + sb.w, sb.y + sb.h],
+              [sb.x + sb.w / 2, sb.y + sb.h], [sb.x, sb.y + sb.h], [sb.x, sb.y + sb.h / 2],
+            ];
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#2563eb';
+        for (const [cx, cy] of pts) {
+          ctx.fillRect(cx - chs, cy - chs, chs * 2, chs * 2);
+          ctx.strokeRect(cx - chs, cy - chs, chs * 2, chs * 2);
+        }
+        ctx.restore();
+      }
     }
     updateOcrVisibility();
   }
@@ -536,31 +813,74 @@
     if (e.button !== 0) return;
 
     if (annotating) {
+      const pt = toCanvasPoint(e);
+      if (eyedropperMode) {
+        const ix = Math.max(0, Math.min(offBase.width - 1, Math.round(pt.x)));
+        const iy = Math.max(0, Math.min(offBase.height - 1, Math.round(pt.y)));
+        const pixel = offBaseCtx.getImageData(ix, iy, 1, 1).data;
+        const hex = '#' + [pixel[0], pixel[1], pixel[2]].map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+        strokeColor = hex;
+        if (selectedStrokeIdx >= 0 && strokes[selectedStrokeIdx]) {
+          const s = strokes[selectedStrokeIdx];
+          if (s.t !== 'mosaic' && s.t !== 'blur' && s.t !== 'eraser') s.c = hex;
+        }
+        setEyedropper(false);
+        emit('snip-pin-color-picked', { id: pinId, color: hex }).catch(() => {});
+        redrawCanvas();
+        showBadge('已取色: ' + hex);
+        return;
+      }
+
+      if (selectedStrokeIdx >= 0 && strokes[selectedStrokeIdx]) {
+        const sHandle = hitStrokeHandle(pt.x, pt.y);
+        if (sHandle) {
+          const orig = JSON.parse(JSON.stringify(strokes[selectedStrokeIdx]));
+          const origBox = getStrokeBounds(orig);
+          if (origBox) {
+            if (orig.t === 'rect' || orig.t === 'ellipse') {
+              orig.x = origBox.x; orig.y = origBox.y; orig.w = origBox.w; orig.h = origBox.h;
+            }
+            strokeDrag = { kind: 'scale', corner: sHandle, idx: selectedStrokeIdx, startX: pt.x, startY: pt.y, origBox, origStroke: orig };
+            return;
+          }
+        }
+        if (hitSelectedStrokeBody(pt.x, pt.y)) {
+          const orig = JSON.parse(JSON.stringify(strokes[selectedStrokeIdx]));
+          strokeDrag = { kind: 'move', idx: selectedStrokeIdx, startX: pt.x, startY: pt.y, origStroke: orig };
+          return;
+        }
+      }
+
       if (annoTool === 'text') {
+        selectedStrokeIdx = -1;
         commitPinText();
-        const pt = toCanvasPoint(e);
-        textInput.dataset.cx = String(pt.x);
-        textInput.dataset.cy = String(pt.y);
+        const r = canvas.getBoundingClientRect();
+        const scaleX = r.width > 0 ? canvas.width / r.width : 1;
+        const scaleY = r.height > 0 ? canvas.height / r.height : 1;
+        textInput.dataset.cx = String(pt.x + 5.5 * scaleX);
+        textInput.dataset.cy = String(pt.y + 3.5 * scaleY);
         textInput.style.display = 'block';
         textInput.style.left = e.clientX + 'px';
         textInput.style.top = e.clientY + 'px';
         textInput.style.color = strokeColor;
         textInput.style.fontSize = Math.max(14, strokeWidth * 3 + 8) + 'px';
+        autoResizePinTextInput();
         setTimeout(() => textInput.focus(), 10);
         return;
       }
-      const pt = toCanvasPoint(e);
+
+      selectedStrokeIdx = -1;
       if (annoTool === 'pen' || annoTool === 'marker' || annoTool === 'mosaic' || annoTool === 'blur' || annoTool === 'eraser') {
         drawing = { t: annoTool, pts: [pt], c: strokeColor, w: strokeWidth };
         if (annoTool === 'mosaic' || annoTool === 'blur' || annoTool === 'eraser') {
           strokes.push(drawing);
-          rebuildPixelEffects();
         }
       } else if (annoTool === 'line' || annoTool === 'arrow') {
         drawing = { t: annoTool, x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y, c: strokeColor, w: strokeWidth };
       } else {
         drawing = { t: annoTool, x: pt.x, y: pt.y, w: 0, h: 0, c: strokeColor, strokeW: strokeWidth };
       }
+      redrawCanvas();
       return;
     }
 
@@ -574,11 +894,13 @@
   let dragSession = null;
   let dragRaf = 0;
   let dragApplying = false;
+  let cachedScale = window.devicePixelRatio || 1;
+  appWin.scaleFactor().then(sc => { if (sc) cachedScale = sc; }).catch(() => {});
 
   async function beginCustomDrag(pd, curEv) {
     try {
-      const [sc, physPos] = await Promise.all([appWin.scaleFactor(), appWin.outerPosition()]);
-      const logPos = physPos.toLogical(sc);
+      const physPos = await appWin.outerPosition();
+      const logPos = physPos.toLogical(cachedScale);
       dragSession = {
         winX: logPos.x,
         winY: logPos.y,
@@ -586,6 +908,7 @@
         scrY: pd.sy,
         lastEv: curEv,
       };
+      if (!dragRaf) dragRaf = requestAnimationFrame(applyDragFrame);
     } catch {}
   }
 
@@ -599,9 +922,11 @@
       const nx = Math.round(ds.winX + (ev.screenX - ds.scrX));
       const ny = Math.round(ds.winY + (ev.screenY - ds.scrY));
       await appWin.setPosition(new LogicalPosition(nx, ny));
-      if (annotating) invoke('snip_show_pin_toolbar', { id: pinId }).catch(() => {});
     } catch {} finally {
       dragApplying = false;
+      if (dragSession && dragSession.lastEv !== ev && !dragRaf) {
+        dragRaf = requestAnimationFrame(applyDragFrame);
+      }
     }
   }
 
@@ -630,19 +955,70 @@
       }
       return;
     }
-    if (!annotating || !drawing) return;
+    if (eyedropperMode && annotating && offBase.width > 0 && offBase.height > 0) {
+      const pt = toCanvasPoint(e);
+      const ix = Math.max(0, Math.min(offBase.width - 1, Math.round(pt.x)));
+      const iy = Math.max(0, Math.min(offBase.height - 1, Math.round(pt.y)));
+      const pixel = offBaseCtx.getImageData(ix, iy, 1, 1).data;
+      const hex = '#' + [pixel[0], pixel[1], pixel[2]].map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+      cpSwatch.style.background = hex;
+      cpHex.textContent = hex;
+      colorPickTip.style.display = 'flex';
+      colorPickTip.style.left = Math.min(window.innerWidth - 96, e.clientX + 14) + 'px';
+      colorPickTip.style.top = Math.min(window.innerHeight - 32, e.clientY + 14) + 'px';
+      return;
+    }
+    if (!annotating) return;
+    if (strokeDrag) {
+      const pt = toCanvasPoint(e);
+      const s = strokes[strokeDrag.idx];
+      if (s) {
+        if (strokeDrag.kind === 'move') {
+          moveStrokeBy(s, strokeDrag.origStroke, pt.x - strokeDrag.startX, pt.y - strokeDrag.startY);
+        } else {
+          scaleStrokeAroundAnchor(s, strokeDrag.origStroke, strokeDrag.origBox, strokeDrag.corner, pt.x, pt.y);
+        }
+        redrawCanvas();
+      }
+      return;
+    }
+    if (!drawing) {
+      const pt = toCanvasPoint(e);
+      lastCanvasPt = pt;
+      if (selectedStrokeIdx >= 0 && strokes[selectedStrokeIdx]) {
+        const h = hitStrokeHandle(pt.x, pt.y);
+        if (h) canvas.style.cursor = handleCursor(h);
+        else if (hitSelectedStrokeBody(pt.x, pt.y)) canvas.style.cursor = 'move';
+        else canvas.style.cursor = (annoTool === 'eraser' || annoTool === 'mosaic' || annoTool === 'blur') ? 'none' : 'crosshair';
+      } else {
+        canvas.style.cursor = (annoTool === 'eraser' || annoTool === 'mosaic' || annoTool === 'blur') ? 'none' : 'crosshair';
+      }
+      if (annoTool === 'eraser' || annoTool === 'mosaic' || annoTool === 'blur') redrawCanvas();
+      return;
+    }
     const pt = toCanvasPoint(e);
+    lastCanvasPt = pt;
     if (drawing.pts) {
       drawing.pts.push(pt);
-      if (drawing.t === 'mosaic' || drawing.t === 'blur' || drawing.t === 'eraser') {
-        rebuildPixelEffects();
-      }
     } else if (drawing.t === 'line' || drawing.t === 'arrow') {
-      drawing.x2 = pt.x;
-      drawing.y2 = pt.y;
+      if (e.shiftKey) {
+        const adx = pt.x - drawing.x1, ady = pt.y - drawing.y1;
+        const len = Math.hypot(adx, ady);
+        const angle = Math.round(Math.atan2(ady, adx) / (Math.PI / 4)) * (Math.PI / 4);
+        drawing.x2 = drawing.x1 + Math.cos(angle) * len;
+        drawing.y2 = drawing.y1 + Math.sin(angle) * len;
+      } else {
+        drawing.x2 = pt.x;
+        drawing.y2 = pt.y;
+      }
     } else {
       drawing.w = pt.x - drawing.x;
       drawing.h = pt.y - drawing.y;
+      if (e.shiftKey) {
+        const s = Math.max(Math.abs(drawing.w), Math.abs(drawing.h));
+        drawing.w = drawing.w < 0 ? -s : s;
+        drawing.h = drawing.h < 0 ? -s : s;
+      }
     }
     redrawCanvas();
   });
@@ -651,14 +1027,23 @@
     pendingDrag = null;
     dragSession = null;
     resizeSession = null;
+    strokeDrag = null;
     ocrDownState = null;
   });
 
   window.addEventListener('resize', updateOcrFontSizes);
 
   window.addEventListener('mouseup', async (e) => {
+    const wasDraggingWin = !!dragSession;
     pendingDrag = null;
     dragSession = null;
+    if (wasDraggingWin && annotating) {
+      invoke('snip_show_pin_toolbar', { id: pinId }).catch(() => {});
+    }
+    if (strokeDrag) {
+      strokeDrag = null;
+      return;
+    }
     if (ocrDownState && e.button === 0) {
       const st = ocrDownState;
       ocrDownState = null;
@@ -683,11 +1068,26 @@
       return;
     }
     if (annotating && drawing) {
-      if (drawing.t !== 'mosaic' && drawing.t !== 'blur' && drawing.t !== 'eraser') {
-        strokes.push(drawing);
-      }
-      redoStack = [];
+      const ds = drawing;
       drawing = null;
+      if (ds.t === 'mosaic' || ds.t === 'blur' || ds.t === 'eraser') {
+        redoStack = [];
+      } else if (ds.t === 'rect' || ds.t === 'ellipse') {
+        if (Math.abs(ds.w) >= 4 || Math.abs(ds.h) >= 4) {
+          strokes.push(ds);
+          selectedStrokeIdx = strokes.length - 1;
+          redoStack = [];
+        }
+      } else if (ds.t === 'line' || ds.t === 'arrow') {
+        if (Math.hypot(ds.x2 - ds.x1, ds.y2 - ds.y1) >= 4) {
+          strokes.push(ds);
+          selectedStrokeIdx = strokes.length - 1;
+          redoStack = [];
+        }
+      } else {
+        strokes.push(ds);
+        redoStack = [];
+      }
       redrawCanvas();
     }
   });
@@ -718,6 +1118,14 @@
     updateOcrVisibility();
   }
 
+  function autoResizePinTextInput() {
+    textInput.style.height = 'auto';
+    textInput.style.width = 'auto';
+    textInput.style.width = Math.max(88, textInput.scrollWidth + 10) + 'px';
+    textInput.style.height = Math.max(24, textInput.scrollHeight + 4) + 'px';
+  }
+  textInput.addEventListener('input', autoResizePinTextInput);
+
   function commitPinText() {
     if (textInput.style.display === 'none') return;
     const val = textInput.value.trim();
@@ -725,8 +1133,12 @@
     const cy = parseFloat(textInput.dataset.cy || '0');
     textInput.style.display = 'none';
     textInput.value = '';
+    textInput.style.width = '';
+    textInput.style.height = '';
     if (val) {
-      strokes.push({ t: 'text', x: cx, y: cy, text: val, c: strokeColor, w: strokeWidth });
+      const fs = Math.max(14, strokeWidth * 3 + 8);
+      strokes.push({ t: 'text', x: cx, y: cy, text: val, c: strokeColor, w: strokeWidth, fontSize: fs });
+      selectedStrokeIdx = strokes.length - 1;
       redoStack = [];
       redrawCanvas();
     }
@@ -735,13 +1147,36 @@
   function toggleAnnotate() {
     if (payload && (payload.kind === 'text' || payload.kind === 'color')) return;
     commitPinText();
+    if (eyedropperMode) setEyedropper(false);
     annotating = !annotating;
+    if (!annotating) selectedStrokeIdx = -1;
     shell.classList.toggle('annotating', annotating);
-    updateOcrVisibility();
+    redrawCanvas();
     if (annotating) {
       invoke('snip_show_pin_toolbar', { id: pinId });
     } else {
       invoke('snip_hide_pin_toolbar');
+    }
+  }
+
+  const PIN_SIZES = [2, 4, 8, 14];
+
+  function applyPinStrokeWidth(sz) {
+    strokeWidth = sz;
+    if (textInput.style.display !== 'none') {
+      textInput.style.fontSize = Math.max(14, strokeWidth * 3 + 8) + 'px';
+      autoResizePinTextInput();
+    }
+    if (selectedStrokeIdx >= 0 && strokes[selectedStrokeIdx]) {
+      const s = strokes[selectedStrokeIdx];
+      if (s.t !== 'mosaic' && s.t !== 'blur' && s.t !== 'eraser') {
+        s.w = sz;
+        if (s.strokeW !== undefined) s.strokeW = sz;
+        if (s.t === 'text') s.fontSize = Math.max(14, sz * 3 + 8);
+        redrawCanvas();
+      }
+    } else if (annoTool === 'eraser' || annoTool === 'mosaic' || annoTool === 'blur') {
+      redrawCanvas();
     }
   }
 
@@ -751,6 +1186,14 @@
       opacity = Math.max(0.15, Math.min(1, opacity + (e.deltaY < 0 ? 0.08 : -0.08)));
       shell.style.opacity = String(opacity);
       showBadge(`透明度 ${Math.round(opacity * 100)}%`);
+    } else if (annotating) {
+      e.preventDefault();
+      const idx = PIN_SIZES.indexOf(strokeWidth);
+      const curIdx = idx >= 0 ? idx : 0;
+      const nextIdx = e.deltaY < 0 ? Math.min(PIN_SIZES.length - 1, curIdx + 1) : Math.max(0, curIdx - 1);
+      applyPinStrokeWidth(PIN_SIZES[nextIdx]);
+      emit('snip-pin-size-sync', { id: pinId, size: strokeWidth }).catch(() => {});
+      showBadge(`粗细 ${strokeWidth}px`);
     } else if (!isThumb) {
       e.preventDefault();
       zoom = Math.max(0.2, Math.min(4, zoom + (e.deltaY < 0 ? 0.1 : -0.1)));
@@ -761,6 +1204,7 @@
 
   async function copyPin() {
     if (!payload) return;
+    commitPinText();
     const selText = (window.getSelection()?.toString() || '').trim();
     if (selText) {
       await invoke('snip_copy_text', { text: selText });
@@ -772,6 +1216,10 @@
       showBadge('已复制文本');
       return;
     }
+    isExportingClean = true;
+    selectedStrokeIdx = -1;
+    redrawCanvas();
+    isExportingClean = false;
     const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
     let bin = '';
     const bytes = imgData.data;
@@ -784,6 +1232,11 @@
 
   async function savePin() {
     if (!payload || payload.kind === 'text' || payload.kind === 'color') return;
+    commitPinText();
+    isExportingClean = true;
+    selectedStrokeIdx = -1;
+    redrawCanvas();
+    isExportingClean = false;
     try {
       const saved = await invoke('snip_save_image', { pngDataUrl: canvas.toDataURL('image/png') });
       showBadge('已保存: ' + saved.split(/[\\/]/).pop());
@@ -798,7 +1251,18 @@
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commitPinText(); }
       return;
     }
-    if (e.key === 'Escape') { invoke('snip_close_pin', { id: pinId }); return; }
+    if (e.key === 'Escape') {
+      if (eyedropperMode) { setEyedropper(false); return; }
+      invoke('snip_close_pin', { id: pinId });
+      return;
+    }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && annotating && selectedStrokeIdx >= 0 && strokes[selectedStrokeIdx]) {
+      e.preventDefault();
+      strokes.splice(selectedStrokeIdx, 1);
+      selectedStrokeIdx = -1;
+      redrawCanvas();
+      return;
+    }
     if (e.key === ' ') { e.preventDefault(); toggleAnnotate(); return; }
     if (e.key === '1') { rotDeg = (rotDeg + 270) % 360; redrawCanvas(); syncWindowSize(); return; }
     if (e.key === '2') { rotDeg = (rotDeg + 90) % 360; redrawCanvas(); syncWindowSize(); return; }
@@ -809,23 +1273,42 @@
     if (e.ctrlKey && (e.key === 'c' || e.key === 'C')) { e.preventDefault(); copyPin(); return; }
     if (e.ctrlKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); savePin(); return; }
     if (e.ctrlKey && (e.key === 'z' || e.key === 'Z') && annotating) {
-      if (strokes.length > 0) { redoStack.push(strokes.pop()); rebuildPixelEffects(); redrawCanvas(); }
+      if (strokes.length > 0) { selectedStrokeIdx = -1; redoStack.push(strokes.pop()); redrawCanvas(); }
       return;
     }
     if (e.ctrlKey && (e.key === 'y' || e.key === 'Y') && annotating) {
-      if (redoStack.length > 0) { strokes.push(redoStack.pop()); rebuildPixelEffects(); redrawCanvas(); }
+      if (redoStack.length > 0) { selectedStrokeIdx = -1; strokes.push(redoStack.pop()); redrawCanvas(); }
     }
   });
 
   window.handlePinToolbarAction = function(p) {
     if (!p) return;
-    if (p.type === 'tool') { commitPinText(); annoTool = p.value; }
-    else if (p.type === 'color') { strokeColor = p.value; }
-    else if (p.type === 'size') { strokeWidth = p.value; }
+    if (p.type === 'tool') {
+      commitPinText();
+      if (eyedropperMode) setEyedropper(false);
+      annoTool = p.value;
+      selectedStrokeIdx = -1;
+      redrawCanvas();
+    }
+    else if (p.type === 'eyedropper') {
+      commitPinText();
+      setEyedropper(p.active !== undefined ? !!p.active : !eyedropperMode);
+    }
+    else if (p.type === 'color') {
+      strokeColor = p.value;
+      if (selectedStrokeIdx >= 0 && strokes[selectedStrokeIdx]) {
+        const s = strokes[selectedStrokeIdx];
+        if (s.t !== 'mosaic' && s.t !== 'blur' && s.t !== 'eraser') {
+          s.c = p.value;
+          redrawCanvas();
+        }
+      }
+    }
+    else if (p.type === 'size') { applyPinStrokeWidth(p.value); }
     else if (p.type === 'undo') {
-      if (strokes.length > 0) { redoStack.push(strokes.pop()); rebuildPixelEffects(); redrawCanvas(); }
+      if (strokes.length > 0) { selectedStrokeIdx = -1; redoStack.push(strokes.pop()); redrawCanvas(); }
     } else if (p.type === 'redo') {
-      if (redoStack.length > 0) { strokes.push(redoStack.pop()); rebuildPixelEffects(); redrawCanvas(); }
+      if (redoStack.length > 0) { selectedStrokeIdx = -1; strokes.push(redoStack.pop()); redrawCanvas(); }
     } else if (p.type === 'save') { commitPinText(); savePin(); }
     else if (p.type === 'copy') { commitPinText(); copyPin(); }
     else if (p.type === 'done') { toggleAnnotate(); }
@@ -847,6 +1330,10 @@
 
   window.addEventListener('contextmenu', (e) => {
     e.preventDefault();
+    if (eyedropperMode) {
+      setEyedropper(false);
+      return;
+    }
     const isTextOrColor = !!(payload && (payload.kind === 'text' || payload.kind === 'color'));
     invoke('snip_show_pin_menu', {
       id: pinId,

@@ -72,15 +72,15 @@
   --morandi-todo-glow: rgba(86, 124, 224, 0.32);
   --morandi-todo-bg: rgba(86, 124, 224, 0.13);
 
-  --morandi-tools: #DF8E42;
-  --morandi-tools-grad: linear-gradient(135deg, #F0AC69 0%, #DF8E42 100%);
-  --morandi-tools-glow: rgba(223, 142, 66, 0.32);
-  --morandi-tools-bg: rgba(223, 142, 66, 0.13);
+  --morandi-tools: #7D9B38;
+  --morandi-tools-grad: linear-gradient(135deg, #A2BF5C 0%, #7D9B38 100%);
+  --morandi-tools-glow: rgba(125, 155, 56, 0.32);
+  --morandi-tools-bg: rgba(125, 155, 56, 0.13);
 
-  --morandi-settings: #8B79AD;
-  --morandi-settings-grad: linear-gradient(135deg, #AA99C9 0%, #8B79AD 100%);
-  --morandi-settings-glow: rgba(139, 121, 173, 0.32);
-  --morandi-settings-bg: rgba(139, 121, 173, 0.13);
+  --morandi-settings: #527494;
+  --morandi-settings-grad: linear-gradient(135deg, #779AB9 0%, #527494 100%);
+  --morandi-settings-glow: rgba(82, 116, 148, 0.32);
+  --morandi-settings-bg: rgba(82, 116, 148, 0.13);
 
   font-family: var(--font-sans);
   font-size: 14px;

@@ -293,7 +293,7 @@ onMounted(() => {
   width: 42px;
   height: 42px;
   border-radius: 11px;
-  background: var(--accent-bg, rgba(223, 142, 66, 0.14));
+  background: var(--accent-bg, rgba(125, 155, 56, 0.14));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -328,8 +328,8 @@ onMounted(() => {
 }
 
 .ar-refresh-btn:hover:not(:disabled) {
-  border-color: var(--accent, #DF8E42);
-  color: var(--accent, #DF8E42);
+  border-color: var(--accent, #7D9B38);
+  color: var(--accent, #7D9B38);
 }
 
 .ar-refresh-btn:disabled {
@@ -438,7 +438,7 @@ onMounted(() => {
 }
 
 .ar-badge.unpatched {
-  background: rgba(223, 142, 66, 0.14);
+  background: rgba(125, 155, 56, 0.14);
   color: #C6762C;
 }
 
@@ -517,7 +517,7 @@ onMounted(() => {
 .ar-link-btn {
   border: none;
   background: transparent;
-  color: var(--accent, #DF8E42);
+  color: var(--accent, #7D9B38);
   font-size: 11.5px;
   cursor: pointer;
   padding: 0 4px;
@@ -542,7 +542,7 @@ onMounted(() => {
 }
 
 .ar-path-input:focus {
-  border-color: var(--accent, #DF8E42);
+  border-color: var(--accent, #7D9B38);
 }
 
 .ar-mini-btn {
@@ -555,8 +555,8 @@ onMounted(() => {
 }
 
 .ar-mini-btn.primary {
-  background: var(--accent, #DF8E42);
-  border-color: var(--accent, #DF8E42);
+  background: var(--accent, #7D9B38);
+  border-color: var(--accent, #7D9B38);
   color: #ffffff;
 }
 
@@ -585,12 +585,12 @@ onMounted(() => {
 }
 
 .ar-btn.primary {
-  background: var(--accent, #DF8E42);
+  background: var(--accent, #7D9B38);
   color: #ffffff;
 }
 
 .ar-btn.primary:hover:not(:disabled) {
-  background: var(--accent-hover, #C6762C);
+  background: var(--accent-hover, #A2BF5C);
 }
 
 .ar-btn.secondary {
@@ -600,8 +600,8 @@ onMounted(() => {
 }
 
 .ar-btn.secondary:hover:not(:disabled) {
-  border-color: var(--accent, #DF8E42);
-  color: var(--accent, #DF8E42);
+  border-color: var(--accent, #7D9B38);
+  color: var(--accent, #7D9B38);
 }
 
 .ar-btn:disabled {
@@ -613,8 +613,8 @@ onMounted(() => {
   margin-top: auto;
   padding: 10px 14px;
   border-radius: 10px;
-  background: rgba(223, 142, 66, 0.08);
-  border: 1px solid rgba(223, 142, 66, 0.18);
+  background: rgba(125, 155, 56, 0.08);
+  border: 1px solid rgba(125, 155, 56, 0.18);
   font-size: 12px;
   color: var(--text-secondary, #56565c);
   line-height: 1.55;

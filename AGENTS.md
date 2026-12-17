@@ -99,7 +99,7 @@ npm run build:web    # 仅 vite build（tauri build 的 beforeCommand）
   - 截图遮罩窗以 `visible(false)` 创建，待底图解码与首帧 `render()` 完成后由 `snip_show_overlay` 显示；完成复制/贴图时先 `snip_hide_overlay` 立即退场再异步落盘，消除开合闪烁。
   - 所有 Vue 路由窗（`open_or_focus`）改由 `main.ts` 首帧绘制后调用 `app_window_ready` 再显示（1.8s 超时兜底），避免 `PageLoadEvent::Finished` 时 `#app` 尚空白导致的开窗闪烁。
 - **GIF 导出回退**：精简 `ffmpeg.exe` 未编译 `gif` 编码器，已在 `ffmpeg.rs` 中接入纯 Rust `gif` + `png` 帧编码回退（`convert_to_gif_via_png_rust`）。
-- **统一文件命名**：录屏成品、主屏快捷截图与 Snipaste 保存图片统一采用 `MUERZHI_YYYY_MM_DD_HH_mm_ss_SSS`（`grab::stamp_ymdhms_millis()`），截图完成后自动写入系统剪贴板。
+- **统一文件命名**：录屏成品、主屏快捷截图与 Snipaste 保存图片统一采用 `MUERZHI_YYYYMMDD_ss_SSS`（`grab::stamp_ymdhms_millis()`），截图完成后自动写入系统剪贴板。
 - **待办与工具箱**：待办数据（`todo-notes.json` / `todo-settings.json`）统一读写 `app_data_dir()`（dev 与正式版一致）；工具箱内置常驻「防撤回助手」与内嵌打包的「图片与视频批量压缩工具」（`include_str!`）。
 - **悬浮球交互**：设置页支持 `0%`–`50%` 圆角滑块（自动显示并展开自适应内弧菜单）、贴边/近边展开自动内移完整入屏与收起复位、贴边紧凑半圆单条三次贝塞尔外圆过渡、右击 3 秒纯旋转（不触发散热）、悬停提示 `v-tip` 按新装 3 天 / 更新 1 天有效期控制。
 

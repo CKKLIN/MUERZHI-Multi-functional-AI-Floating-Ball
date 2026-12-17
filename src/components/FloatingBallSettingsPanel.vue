@@ -341,9 +341,9 @@ onMounted(loadSettings)
 
 <style scoped>
 .fb-settings-panel {
-  --glass-accent: #7f6eb8;
-  --glass-accent-grad: linear-gradient(135deg, #9d8cd6 0%, #7a67b6 100%);
-  --glass-accent-glow: rgba(127, 110, 184, 0.28);
+  --glass-accent: #527494;
+  --glass-accent-grad: linear-gradient(135deg, #779AB9 0%, #527494 100%);
+  --glass-accent-glow: rgba(82, 116, 148, 0.28);
 
   display: flex;
   flex-direction: column;
@@ -642,13 +642,13 @@ onMounted(loadSettings)
 }
 
 .glass-chip-tools.on {
-  background: linear-gradient(135deg, rgba(240, 172, 105, 0.92), rgba(223, 142, 66, 0.92));
-  box-shadow: 0 3px 10px rgba(223, 142, 66, 0.28), inset 0 1px 1px rgba(255, 255, 255, 0.48);
+  background: linear-gradient(135deg, rgba(162, 191, 92, 0.92), rgba(125, 155, 56, 0.92));
+  box-shadow: 0 3px 10px rgba(125, 155, 56, 0.28), inset 0 1px 1px rgba(255, 255, 255, 0.48);
 }
 
 .glass-chip-settings.on {
-  background: linear-gradient(135deg, rgba(170, 153, 201, 0.92), rgba(139, 121, 173, 0.92));
-  box-shadow: 0 3px 10px rgba(139, 121, 173, 0.28), inset 0 1px 1px rgba(255, 255, 255, 0.48);
+  background: linear-gradient(135deg, rgba(119, 154, 185, 0.92), rgba(82, 116, 148, 0.92));
+  box-shadow: 0 3px 10px rgba(82, 116, 148, 0.28), inset 0 1px 1px rgba(255, 255, 255, 0.48);
 }
 
 /* 一体式液态分段控件 */
@@ -772,7 +772,7 @@ onMounted(loadSettings)
   font-weight: 600;
   padding: 0 5px;
   border-radius: 5px;
-  background: rgba(139, 121, 173, 0.16);
+  background: rgba(82, 116, 148, 0.16);
   color: var(--glass-accent);
   font-variant-numeric: tabular-nums;
 }

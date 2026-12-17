@@ -682,17 +682,16 @@ pub fn stamp_compact() -> String {
     format!("{y:04}{m:02}{d:02}_{h:02}{mi:02}{s:02}")
 }
 
-/// 本地时间戳 `YYYY_MM_DD_HH_mm_ss_SSS`（年月日时分秒毫秒下划线分隔），用于截图/录屏成品统一命名
+/// 本地时间戳 `YYYYMMDD_ss_SSS`（年月日_秒_毫秒），用于截图/录屏成品统一命名
 pub fn stamp_ymdhms_millis() -> String {
     let ms = crate::modules::todo::store::now_ms();
     let local_ms = ms + (local_utc_offset_seconds() as i64) * 1000;
     let secs = local_ms.div_euclid(1000);
     let millis = local_ms.rem_euclid(1000);
     let days = secs.div_euclid(86400);
-    let rem = secs.rem_euclid(86400);
-    let (h, mi, s) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+    let s = secs.rem_euclid(60);
     let (y, m, d) = civil_from_days(days);
-    format!("{y:04}_{m:02}_{d:02}_{h:02}_{mi:02}_{s:02}_{millis:03}")
+    format!("{y:04}{m:02}{d:02}_{s:02}_{millis:03}")
 }
 
 #[cfg(windows)]

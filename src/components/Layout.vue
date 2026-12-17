@@ -300,18 +300,32 @@ onMounted(async () => {
   --glass-orb-2: radial-gradient(circle, rgba(123, 155, 240, 0.36) 0%, rgba(147, 197, 253, 0.14) 58%, transparent 100%);
 }
 
-/* 工具箱窗口：蜜杏暖橙 */
+/* 工具箱窗口：抹茶橄榄 */
+.layout.accent-tools {
+  --accent: #7D9B38;
+  --surface-accent: #7D9B38;
+  --surface-accent-grad: linear-gradient(135deg, #A2BF5C 0%, #7D9B38 100%);
+  --surface-accent-glow: rgba(125, 155, 56, 0.32);
+  --surface-accent-bg: rgba(125, 155, 56, 0.13);
+}
 .layout.is-glass.accent-tools {
-  --glass-canvas-bg: linear-gradient(155deg, #fdf1e4 0%, #f7e1cb 50%, #fcecdf 100%);
-  --glass-orb-1: radial-gradient(circle, rgba(242, 138, 48, 0.48) 0%, rgba(247, 168, 92, 0.2) 55%, transparent 100%);
-  --glass-orb-2: radial-gradient(circle, rgba(246, 128, 108, 0.42) 0%, rgba(251, 186, 120, 0.18) 55%, transparent 100%);
+  --glass-canvas-bg: linear-gradient(155deg, #f4f8ec 0%, #e9f1da 50%, #f1f6e7 100%);
+  --glass-orb-1: radial-gradient(circle, rgba(125, 155, 56, 0.4) 0%, rgba(162, 191, 92, 0.16) 58%, transparent 100%);
+  --glass-orb-2: radial-gradient(circle, rgba(162, 191, 92, 0.34) 0%, rgba(196, 222, 134, 0.14) 58%, transparent 100%);
 }
 
-/* 设置窗口：薰衣草紫 */
+/* 设置窗口：海盐灰蓝 */
+.layout.accent-settings {
+  --accent: #527494;
+  --surface-accent: #527494;
+  --surface-accent-grad: linear-gradient(135deg, #779AB9 0%, #527494 100%);
+  --surface-accent-glow: rgba(82, 116, 148, 0.32);
+  --surface-accent-bg: rgba(82, 116, 148, 0.13);
+}
 .layout.is-glass.accent-settings {
-  --glass-canvas-bg: linear-gradient(155deg, #f3f0fa 0%, #eae5f5 50%, #f1edf9 100%);
-  --glass-orb-1: radial-gradient(circle, rgba(139, 121, 173, 0.4) 0%, rgba(170, 153, 201, 0.14) 58%, transparent 100%);
-  --glass-orb-2: radial-gradient(circle, rgba(170, 153, 201, 0.36) 0%, rgba(196, 181, 253, 0.14) 58%, transparent 100%);
+  --glass-canvas-bg: linear-gradient(155deg, #eff4f8 0%, #e4ecf3 50%, #edf3f7 100%);
+  --glass-orb-1: radial-gradient(circle, rgba(82, 116, 148, 0.38) 0%, rgba(119, 154, 185, 0.14) 58%, transparent 100%);
+  --glass-orb-2: radial-gradient(circle, rgba(119, 154, 185, 0.34) 0%, rgba(162, 192, 218, 0.14) 58%, transparent 100%);
 }
 
 /* 截图贴图窗口：清透天蓝（与悬浮球 snip 花瓣 #2D9CDB 对齐） */

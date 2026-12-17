@@ -615,13 +615,13 @@ onUnmounted(() => {
   --text-primary: #1d1d1f;
   --text-secondary: #56565c;
   --text-muted: #8d8d93;
-  --accent: #DF8E42;           /* 蜜杏暖橙 */
-  --accent-hover: #F0AC69;
-  --accent-bg: rgba(223, 142, 66, 0.13);
-  --surface-accent: #DF8E42;
-  --surface-accent-grad: linear-gradient(135deg, #F0AC69 0%, #DF8E42 100%);
-  --surface-accent-glow: rgba(223, 142, 66, 0.32);
-  --surface-accent-bg: rgba(223, 142, 66, 0.13);
+  --accent: #7D9B38;           /* 抹茶橄榄 */
+  --accent-hover: #A2BF5C;
+  --accent-bg: rgba(125, 155, 56, 0.13);
+  --surface-accent: #7D9B38;
+  --surface-accent-grad: linear-gradient(135deg, #A2BF5C 0%, #7D9B38 100%);
+  --surface-accent-glow: rgba(125, 155, 56, 0.32);
+  --surface-accent-bg: rgba(125, 155, 56, 0.13);
   --border: #eaeaef;
   --border-light: #d4d4d9;
 }

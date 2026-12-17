@@ -145,7 +145,7 @@ impl Default for SnipPreferences {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SnipSettingsFile {
     #[serde(flatten, default)]
@@ -156,6 +156,17 @@ struct SnipSettingsFile {
     pub save_mode: String,
     #[serde(default)]
     pub save_dir: String,
+}
+
+impl Default for SnipSettingsFile {
+    fn default() -> Self {
+        Self {
+            shortcuts: SnipShortcuts::default(),
+            double_click_close: true,
+            save_mode: default_save_mode(),
+            save_dir: String::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -265,7 +276,8 @@ mod win32_helper {
     use windows_sys::core::BOOL;
     use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
     use windows_sys::Win32::Graphics::Dwm::{
-        DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
+        DwmGetWindowAttribute, DwmSetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
+        DWMWA_TRANSITIONS_FORCEDISABLED,
     };
     use windows_sys::Win32::Graphics::Gdi::{
         EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW,
@@ -287,6 +299,18 @@ mod win32_helper {
     const CF_UNICODETEXT: u32 = 13;
     const CF_DIB: u32 = 8;
     const CF_HDROP: u32 = 15;
+
+    pub fn disable_window_transitions(hwnd_raw: isize) {
+        let val: BOOL = 1;
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd_raw as HWND,
+                DWMWA_TRANSITIONS_FORCEDISABLED as u32,
+                &val as *const BOOL as *const _,
+                std::mem::size_of::<BOOL>() as u32,
+            );
+        }
+    }
 
     pub fn list_monitors() -> Vec<(usize, i32, i32, i32, i32)> {
         let mut monitors: Vec<(i32, i32, i32, i32)> = Vec::new();
@@ -830,6 +854,8 @@ mod win32_helper {
 #[cfg(not(windows))]
 mod win32_helper {
     use super::SnipWindowRect;
+    pub fn disable_window_transitions(_hwnd_raw: isize) {}
+
     pub fn list_monitors() -> Vec<(usize, i32, i32, i32, i32)> { vec![(0, 0, 0, 1920, 1080)] }
     pub fn cursor_pos() -> (i32, i32) { (0, 0) }
     pub fn enumerate_all_ui_rects_global() -> Vec<SnipWindowRect> { Vec::new() }
@@ -1181,6 +1207,9 @@ pub async fn snip_start_capture(app: AppHandle) -> Result<(), String> {
         .build()
         .map_err(|e| format!("创建截图遮罩窗失败: {e}"))?;
 
+    if let Ok(hwnd) = win.hwnd() {
+        win32_helper::disable_window_transitions(hwnd.0 as isize);
+    }
     let _ = win.set_position(PhysicalPosition::new(vx, vy));
     let _ = win.set_size(PhysicalSize::new(vw as u32, vh as u32));
     // 跨屏窗口再补一次定位与尺寸，防止主/副屏 DPI 切换重排
@@ -1447,6 +1476,9 @@ pub async fn snip_create_pin(
         .visible(false);
 
     let win = builder.build().map_err(|e| format!("创建贴图窗失败: {e}"))?;
+    if let Ok(hwnd) = win.hwnd() {
+        win32_helper::disable_window_transitions(hwnd.0 as isize);
+    }
     if let (Some(px), Some(py)) = (x, y) {
         let _ = win.set_position(PhysicalPosition::new(px - 28, py - 28));
     }
@@ -1461,6 +1493,7 @@ pub async fn snip_create_pin(
             if !w.is_visible().unwrap_or(false) {
                 let _ = w.show();
                 let _ = w.set_always_on_top(true);
+                close_all_overlays_sync(&app_fb);
             }
         }
     });
@@ -1485,6 +1518,8 @@ pub fn snip_show_pin(app: AppHandle, id: String) {
         let _ = win.show();
         let _ = win.set_always_on_top(true);
     }
+    // 贴图首帧已展示后，无缝关闭截图遮罩窗，避免中途“消失又出现”的空窗闪烁
+    close_all_overlays_sync(&app);
 }
 
 #[tauri::command]

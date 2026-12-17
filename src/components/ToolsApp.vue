@@ -223,7 +223,7 @@ onUnmounted(() => {
       <!-- 空状态引导 -->
       <div v-if="!loading && tools.length === 0" class="empty-state">
         <div class="empty-icon-wrap">
-          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#DF8E42" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#7D9B38" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
           </svg>
         </div>
@@ -439,7 +439,7 @@ onUnmounted(() => {
 }
 
 .tools-badge {
-  background: rgba(223, 142, 66, 0.14);
+  background: rgba(125, 155, 56, 0.14);
   color: #8b5e3c;
   font-size: 11px;
   font-weight: 700;
@@ -485,8 +485,8 @@ onUnmounted(() => {
 .search-input:focus {
   width: 130px;
   background: #ffffff;
-  border-color: #DF8E42;
-  box-shadow: 0 0 0 2px rgba(223, 142, 66, 0.15);
+  border-color: #7D9B38;
+  box-shadow: 0 0 0 2px rgba(125, 155, 56, 0.15);
 }
 
 .clear-search {
@@ -527,20 +527,20 @@ onUnmounted(() => {
 }
 
 .action-btn.guide-btn {
-  background: rgba(223, 142, 66, 0.08);
-  border-color: rgba(223, 142, 66, 0.25);
+  background: rgba(125, 155, 56, 0.08);
+  border-color: rgba(125, 155, 56, 0.25);
   color: #8b5e3c;
   font-weight: 600;
 }
 
 .action-btn.guide-btn:hover {
-  background: rgba(223, 142, 66, 0.16);
-  border-color: #DF8E42;
+  background: rgba(125, 155, 56, 0.16);
+  border-color: #7D9B38;
 }
 
 .action-btn.highlight-btn {
-  background: #DF8E42;
-  border-color: #DF8E42;
+  background: #7D9B38;
+  border-color: #7D9B38;
   color: #ffffff;
   font-weight: 600;
 }
@@ -548,7 +548,7 @@ onUnmounted(() => {
 .action-btn.highlight-btn:hover {
   background: #C6762C;
   border-color: #C6762C;
-  box-shadow: 0 2px 6px rgba(223, 142, 66, 0.25);
+  box-shadow: 0 2px 6px rgba(125, 155, 56, 0.25);
 }
 
 .rotating svg {
@@ -609,8 +609,8 @@ onUnmounted(() => {
   border-radius: 999px;
   font-size: 10px;
   font-weight: 600;
-  background: var(--accent-bg, rgba(223, 142, 66, 0.14));
-  color: var(--accent, #DF8E42);
+  background: var(--accent-bg, rgba(125, 155, 56, 0.14));
+  color: var(--accent, #7D9B38);
   pointer-events: none;
 }
 
@@ -653,18 +653,18 @@ onUnmounted(() => {
   height: 50px;
   border-radius: 13px;
   background: linear-gradient(135deg, #ffffff 0%, #f6f0eb 100%);
-  border: 1px solid rgba(223, 142, 66, 0.22);
+  border: 1px solid rgba(125, 155, 56, 0.22);
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 3px 8px rgba(223, 142, 66, 0.12), 0 1px 2px rgba(0, 0, 0, 0.04);
+  box-shadow: 0 3px 8px rgba(125, 155, 56, 0.12), 0 1px 2px rgba(0, 0, 0, 0.04);
   transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .app-card:hover .app-icon-bg {
   transform: scale(1.08);
-  border-color: #DF8E42;
-  box-shadow: 0 6px 16px rgba(223, 142, 66, 0.24);
+  border-color: #7D9B38;
+  box-shadow: 0 6px 16px rgba(125, 155, 56, 0.24);
 }
 
 .app-emoji {
@@ -675,7 +675,7 @@ onUnmounted(() => {
 .app-default-svg {
   width: 22px;
   height: 22px;
-  color: #DF8E42;
+  color: #7D9B38;
 }
 
 /* 软件名称（最多两行、居中） */
@@ -764,7 +764,7 @@ onUnmounted(() => {
   width: 72px;
   height: 72px;
   border-radius: 20px;
-  background: rgba(223, 142, 66, 0.1);
+  background: rgba(125, 155, 56, 0.1);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -798,7 +798,7 @@ onUnmounted(() => {
   height: 36px;
   padding: 0 16px;
   border-radius: 8px;
-  background: #DF8E42;
+  background: #7D9B38;
   color: #fff;
   border: none;
   font-size: 13px;
@@ -834,7 +834,7 @@ onUnmounted(() => {
 .text-link-btn {
   background: none;
   border: none;
-  color: #DF8E42;
+  color: #7D9B38;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -941,7 +941,7 @@ onUnmounted(() => {
   background: #f9f9fb;
   padding: 10px 14px;
   border-radius: 10px;
-  border-left: 3px solid #DF8E42;
+  border-left: 3px solid #7D9B38;
 }
 
 .guide-steps {
@@ -963,7 +963,7 @@ onUnmounted(() => {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: #DF8E42;
+  background: #7D9B38;
   color: #ffffff;
   font-size: 12px;
   font-weight: 700;
@@ -1027,7 +1027,7 @@ onUnmounted(() => {
 }
 
 .footer-btn.highlight {
-  background: #DF8E42;
+  background: #7D9B38;
   color: #ffffff;
 }
 .footer-btn.highlight:hover {
@@ -1071,7 +1071,7 @@ html[data-theme="glass"] .tools-container .search-input {
 }
 html[data-theme="glass"] .tools-container .search-input:focus {
   background: rgba(255, 255, 255, 0.82);
-  border-color: rgba(223, 142, 66, 0.7);
+  border-color: rgba(125, 155, 56, 0.7);
 }
 html[data-theme="glass"] .tools-container .action-btn:not(.highlight-btn):not(.guide-btn),
 html[data-theme="glass"] .tools-container .secondary-btn {
@@ -1139,7 +1139,7 @@ html[data-theme="glass"] .tools-container .app-card:hover {
 html[data-theme="glass"] .tools-container .app-icon-bg {
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.82) 0%, rgba(255, 244, 232, 0.65) 100%);
   border: 1px solid rgba(255, 255, 255, 0.88);
-  box-shadow: 0 4px 12px rgba(223, 142, 66, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  box-shadow: 0 4px 12px rgba(125, 155, 56, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95);
 }
 html[data-theme="glass"] .tools-container .dropdown-menu,
 html[data-theme="glass"] .tools-container .guide-modal {

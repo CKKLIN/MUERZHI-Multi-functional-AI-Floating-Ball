@@ -70,8 +70,8 @@ body.expanded .arc-label{opacity:1;transform:scale(1)}
 .arc-label.theme-snip .icon{fill:#2D9CDB}
 .arc-label.theme-ai .icon{fill:#2FA68C}
 .arc-label.theme-todo .icon{fill:#567CE0}
-.arc-label.theme-tools .icon{fill:#DF8E42}
-.arc-label.theme-settings .icon{fill:#8B79AD}
+.arc-label.theme-tools .icon{fill:#7D9B38}
+.arc-label.theme-settings .icon{fill:#527494}
 .arc-label .label{font-size:8.5px;font-weight:600;fill:#3a4156;stroke:rgba(255,255,255,0.75);stroke-width:2px;paint-order:stroke}
 
 #trigger{
@@ -328,10 +328,10 @@ function ensureMenu(){
   defs.appendChild(makeGradient('cardGradHover_ai', '#f2fbf8', '#C6EBE2'))
   defs.appendChild(makeGradient('cardGrad_todo', '#ffffff', '#EBF0FD'))
   defs.appendChild(makeGradient('cardGradHover_todo', '#f3f6fe', '#CEDAF9'))
-  defs.appendChild(makeGradient('cardGrad_tools', '#ffffff', '#FDF2E7'))
-  defs.appendChild(makeGradient('cardGradHover_tools', '#fff8f0', '#F8DFC4'))
-  defs.appendChild(makeGradient('cardGrad_settings', '#ffffff', '#F2EFF8'))
-  defs.appendChild(makeGradient('cardGradHover_settings', '#f8f6fc', '#DDD5EE'))
+  defs.appendChild(makeGradient('cardGrad_tools', '#ffffff', '#F3F7EB'))
+  defs.appendChild(makeGradient('cardGradHover_tools', '#f8fbf2', '#DCE9C4'))
+  defs.appendChild(makeGradient('cardGrad_settings', '#ffffff', '#EEF3F8'))
+  defs.appendChild(makeGradient('cardGradHover_settings', '#f5f9fc', '#D2E1EE'))
   svg.appendChild(defs)
 
   ITEMS.forEach(function(item, i){
