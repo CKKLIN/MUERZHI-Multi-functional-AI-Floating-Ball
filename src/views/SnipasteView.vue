@@ -51,7 +51,7 @@ const shortcuts = ref<SnipShortcuts>({
 })
 const prefs = ref<SnipPreferences>({
   doubleClickClose: true,
-  saveMode: 'default',
+  saveMode: 'ask',
   saveDir: '',
 })
 const recordingKey = ref<keyof SnipShortcuts | null>(null)

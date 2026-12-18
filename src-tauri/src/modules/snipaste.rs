@@ -121,7 +121,7 @@ fn default_true() -> bool {
 }
 
 fn default_save_mode() -> String {
-    "default".to_string()
+    "ask".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -916,10 +916,10 @@ pub fn snip_get_preferences(app: AppHandle) -> SnipPreferences {
     let file = load_settings_file(&app);
     SnipPreferences {
         double_click_close: file.double_click_close,
-        save_mode: if file.save_mode == "ask" {
-            "ask".to_string()
-        } else {
+        save_mode: if file.save_mode == "default" {
             "default".to_string()
+        } else {
+            "ask".to_string()
         },
         save_dir: file.save_dir,
     }
@@ -927,10 +927,10 @@ pub fn snip_get_preferences(app: AppHandle) -> SnipPreferences {
 
 #[tauri::command]
 pub fn snip_set_preferences(app: AppHandle, mut prefs: SnipPreferences) -> SnipPreferences {
-    prefs.save_mode = if prefs.save_mode == "ask" {
-        "ask".to_string()
-    } else {
+    prefs.save_mode = if prefs.save_mode == "default" {
         "default".to_string()
+    } else {
+        "ask".to_string()
     };
     prefs.save_dir = prefs.save_dir.trim().to_string();
     let mut file = load_settings_file(&app);
