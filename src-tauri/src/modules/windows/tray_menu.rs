@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 pub const TRAY_MENU_WIN_WIDTH: f64 = 350.0;
-pub const TRAY_MENU_WIN_HEIGHT: f64 = 330.0;
+pub const TRAY_MENU_WIN_HEIGHT: f64 = 360.0;
 
 static MENU_BUILDING: AtomicBool = AtomicBool::new(false);
 

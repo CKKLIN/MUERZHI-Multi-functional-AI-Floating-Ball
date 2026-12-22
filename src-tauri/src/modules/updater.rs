@@ -105,6 +105,54 @@ async fn fetch_gitee_latest() -> Result<GiteeRelease, String> {
         .map_err(|e| format!("解析 Gitee Release 响应失败: {e}"))
 }
 
+#[cfg_attr(debug_assertions, allow(dead_code))]
+fn show_updating_toast(app: &AppHandle) {
+    use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+    if let Some(win) = app.get_webview_window("update-toast") {
+        let _ = win.show();
+        return;
+    }
+    let url = if cfg!(dev) {
+        WebviewUrl::External(
+            "http://127.0.0.1:21047/windows/update-toast.html"
+                .parse()
+                .expect("valid url"),
+        )
+    } else {
+        WebviewUrl::App("windows/update-toast.html".into())
+    };
+    let w = 180.0;
+    let h = 56.0;
+    let mut builder = WebviewWindowBuilder::new(app, "update-toast", url)
+        .title("Updating")
+        .inner_size(w, h)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .shadow(false)
+        .focused(false);
+    if let Ok(Some(mon)) = app.primary_monitor() {
+        let sf = mon.scale_factor();
+        let mw = mon.size().width as f64 / sf;
+        let mx = mon.position().x as f64 / sf;
+        let my = mon.position().y as f64 / sf;
+        builder = builder.position(mx + (mw - w) / 2.0, my + 24.0);
+    }
+    if let Ok(win) = builder.build() {
+        let _ = win.set_ignore_cursor_events(true);
+    }
+}
+
+#[cfg_attr(debug_assertions, allow(dead_code))]
+fn hide_updating_toast(app: &AppHandle) {
+    use tauri::Manager;
+    if let Some(win) = app.get_webview_window("update-toast") {
+        let _ = win.close();
+    }
+}
+
 /// 启动后异步检查更新：GitHub 全自动更新为主（下载校验后直接安装重启），失败时降级为 Gitee API 检测。
 #[cfg_attr(debug_assertions, allow(dead_code))]
 pub async fn check_on_startup(app: AppHandle) {
@@ -127,6 +175,7 @@ pub async fn check_on_startup(app: AppHandle) {
         Ok(Some(found)) => {
             let new_ver = found.version.clone();
             log::info!("GitHub 发现新版本 v{}（当前 v{}），开始下载...", new_ver, current);
+            show_updating_toast(&app);
             // 下载安装包使用长超时（含 ffmpeg 的 NSIS 包约数十 MB，8s 检查超时不够下载）
             let dl_update = match app.updater_builder().timeout(DOWNLOAD_TIMEOUT).build() {
                 Ok(dl_updater) => match dl_updater.check().await {
@@ -154,15 +203,18 @@ pub async fn check_on_startup(app: AppHandle) {
                             app.restart();
                         }
                         Ok(Err(e)) => {
+                            hide_updating_toast(&app);
                             log::error!("安装更新 v{} 失败: {}", new_ver, e);
                         }
                         Err(e) => {
+                            hide_updating_toast(&app);
                             log::error!("安装更新 v{} 任务异常: {}", new_ver, e);
                         }
                     }
                     return;
                 }
                 Err(e) => {
+                    hide_updating_toast(&app);
                     log::warn!("GitHub 下载更新失败（{}），降级检测 Gitee...", e);
                 }
             }

@@ -446,6 +446,8 @@ const muerzhiAPI = {
   deleteCustomTool: (relativePath: string) => cmd<void>('delete_custom_tool', { relativePath }),
   createDemoCustomTool: () => cmd<any>('create_demo_custom_tool'),
   openCustomTool: (relativePath: string) => cmd<void>('open_custom_tool', { relativePath }),
+  detachToolTab: (tool: any, screenX?: number, screenY?: number) =>
+    cmd<void>('detach_tool_tab', { tool, screenX: screenX ?? null, screenY: screenY ?? null }),
   readCustomToolContent: (relativePath: string) => cmd<string>('read_custom_tool_content', { relativePath }),
   getInitialToolTab: () => cmd<any>('get_initial_tool_tab'),
   pickToolLocalFile: (extensions?: string[]) => cmd<any>('pick_tool_local_file', { extensions: extensions ?? null }),

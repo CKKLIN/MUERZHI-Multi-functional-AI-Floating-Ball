@@ -117,6 +117,7 @@ pub fn run() {
             modules::tools::delete_custom_tool,
             modules::tools::create_demo_custom_tool,
             modules::tools::open_custom_tool,
+            modules::tools::detach_tool_tab,
             modules::tools::get_initial_tool_tab,
             modules::tools::read_custom_tool_content,
             modules::tools::pick_tool_local_file,

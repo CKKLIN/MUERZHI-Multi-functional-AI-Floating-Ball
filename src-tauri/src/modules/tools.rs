@@ -397,6 +397,10 @@ pub async fn create_demo_custom_tool(app: AppHandle) -> Result<CustomToolItem, S
 
 static LAST_OPENED_TOOL: std::sync::OnceLock<std::sync::Mutex<Option<CustomToolItem>>> =
     std::sync::OnceLock::new();
+static DETACH_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+static DETACHED_TOOLS: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, CustomToolItem>>,
+> = std::sync::OnceLock::new();
 
 pub fn set_last_tool(tool: CustomToolItem) {
     let mutex = LAST_OPENED_TOOL.get_or_init(|| std::sync::Mutex::new(None));
@@ -404,8 +408,14 @@ pub fn set_last_tool(tool: CustomToolItem) {
 }
 
 #[tauri::command]
-pub fn get_initial_tool_tab() -> Option<CustomToolItem> {
-    LAST_OPENED_TOOL.get()?.lock().unwrap().clone()
+pub fn get_initial_tool_tab(window: tauri::WebviewWindow) -> Option<CustomToolItem> {
+    let label = window.label();
+    if label == "tool-runner" {
+        return LAST_OPENED_TOOL.get()?.lock().unwrap().clone();
+    }
+    DETACHED_TOOLS
+        .get()
+        .and_then(|m| m.lock().unwrap().remove(label))
 }
 
 /// 在共用多标签原生桌面窗口中运行自定义工具（所有工具共用同一个窗口，顶部 Tab 来回切换）
@@ -436,12 +446,83 @@ pub async fn open_custom_tool(app: AppHandle, relative_path: String) -> Result<(
     // 打开或聚焦共用窗口 tool-runner
     crate::modules::windows::open_or_focus(&app, "tool-runner", "/tool-runner");
 
-    // 向前台广播打开该工具标签（app 广播 + win 单播双重保障）
+    // 仅向主多标签宿主窗口 tool-runner 发送标签事件（已拖出的独立窗口保持隔离）
     let payload = serde_json::to_value(&tool_item).unwrap_or_default();
-    let _ = app.emit("open-tool-tab", payload.clone());
     if let Some(win) = app.get_webview_window("tool-runner") {
         let _ = win.emit("open-tool-tab", payload);
     }
+
+    Ok(())
+}
+
+/// 将指定工具标签页拖出为独立运行窗口
+#[tauri::command]
+pub async fn detach_tool_tab(
+    app: AppHandle,
+    tool: CustomToolItem,
+    screen_x: Option<f64>,
+    screen_y: Option<f64>,
+) -> Result<(), String> {
+    let seq = DETACH_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let label = format!("tool-runner-{seq}");
+
+    DETACHED_TOOLS
+        .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+        .lock()
+        .unwrap()
+        .insert(label.clone(), tool.clone());
+
+    let url = if cfg!(dev) {
+        tauri::WebviewUrl::External(
+            "http://127.0.0.1:21047/#/tool-runner"
+                .parse()
+                .expect("valid url"),
+        )
+    } else {
+        tauri::WebviewUrl::App("index.html#/tool-runner".into())
+    };
+
+    let win_w = tool.width.unwrap_or(800.0).clamp(480.0, 1400.0);
+    let win_h = tool.height.unwrap_or(560.0).clamp(360.0, 1000.0);
+    let mut builder = tauri::WebviewWindowBuilder::new(&app, &label, url)
+        .title(format!("{} - 小工具", tool.name))
+        .inner_size(win_w, win_h)
+        .decorations(false)
+        .resizable(true)
+        .maximizable(true)
+        .minimizable(true)
+        .skip_taskbar(false)
+        .visible(false)
+        .transparent(true)
+        .shadow(false);
+
+    if let (Some(sx), Some(sy)) = (screen_x, screen_y) {
+        builder = builder.position(sx - 120.0, sy - 20.0);
+    }
+
+    let win = builder
+        .build()
+        .map_err(|e| format!("创建独立工具窗口失败: {e}"))?;
+
+    let label_cleanup = label.clone();
+    win.on_window_event(move |ev| {
+        if matches!(ev, tauri::WindowEvent::Destroyed) {
+            if let Some(map) = DETACHED_TOOLS.get() {
+                map.lock().unwrap().remove(&label_cleanup);
+            }
+        }
+    });
+
+    let app_fb = app.clone();
+    let label_fb = label.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(1800)).await;
+        if let Some(w) = app_fb.get_webview_window(&label_fb) {
+            if !w.is_visible().unwrap_or(false) {
+                crate::modules::windows::show_and_refresh(&w);
+            }
+        }
+    });
 
     Ok(())
 }

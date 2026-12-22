@@ -2,6 +2,7 @@
 // src/views/ToolRunnerView.vue
 // 自定义工具多标签运行宿主窗口：所有从工具箱打开的小工具共用本窗口，统一样式与 Layout
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import Layout from '../components/Layout.vue'
 import AntiRevokeTool from '../components/AntiRevokeTool.vue'
 import type { CustomToolItem } from '../env.d.ts'
@@ -14,11 +15,38 @@ interface ToolTab {
   toolUrl: string
   isBuiltin?: boolean
   refreshKey: number
+  rawTool: CustomToolItem
 }
 
 const tabs = ref<ToolTab[]>([])
 const activeTabId = ref<string>('')
+const tabsScrollRef = ref<HTMLElement | null>(null)
+const isMainRunner = getCurrentWebviewWindow().label === 'tool-runner'
 let removeListener: (() => void) | null = null
+
+// 标签拖拽 / 拖出独立窗口状态
+const draggingTabId = ref<string>('')
+const dragGhost = ref<{
+  visible: boolean
+  x: number
+  y: number
+  willDetach: boolean
+  name: string
+  icon?: string | null
+}>({
+  visible: false,
+  x: 0,
+  y: 0,
+  willDetach: false,
+  name: '',
+  icon: null,
+})
+let dragCtx: {
+  tab: ToolTab
+  startX: number
+  startY: number
+  moved: boolean
+} | null = null
 
 const activeTab = computed(() => tabs.value.find((t) => t.id === activeTabId.value))
 
@@ -48,6 +76,7 @@ function addOrSwitchTab(tool: CustomToolItem) {
       toolUrl: tool.relativePath === 'builtin://anti-revoke' ? '' : computeToolUrl(tool),
       isBuiltin: !!tool.isBuiltin,
       refreshKey: Date.now(),
+      rawTool: { ...tool },
     }
     tabs.value.push(newTab)
     activeTabId.value = newTab.id
@@ -121,6 +150,7 @@ function updateWindowTitle() {
 }
 
 const handleWindowFocus = async () => {
+  if (!isMainRunner) return
   try {
     const latestTool = await window.muerzhiAPI?.getInitialToolTab?.()
     if (latestTool && latestTool.id && latestTool.id !== activeTabId.value) {
@@ -128,6 +158,109 @@ const handleWindowFocus = async () => {
     }
   } catch (e) {
     console.error('handleWindowFocus failed:', e)
+  }
+}
+
+function cleanupTabDrag() {
+  dragCtx = null
+  draggingTabId.value = ''
+  dragGhost.value.visible = false
+  dragGhost.value.willDetach = false
+  window.removeEventListener('mousemove', onTabMouseMove)
+  window.removeEventListener('mouseup', onTabMouseUp)
+  window.removeEventListener('blur', cleanupTabDrag)
+}
+
+function onTabMouseDown(tab: ToolTab, e: MouseEvent) {
+  if (e.button !== 0) return
+  if ((e.target as HTMLElement)?.closest('.tab-close-btn')) return
+  cleanupTabDrag()
+  dragCtx = {
+    tab,
+    startX: e.clientX,
+    startY: e.clientY,
+    moved: false,
+  }
+  window.addEventListener('mousemove', onTabMouseMove)
+  window.addEventListener('mouseup', onTabMouseUp)
+  window.addEventListener('blur', cleanupTabDrag)
+}
+
+function onTabMouseMove(e: MouseEvent) {
+  if (!dragCtx) return
+  if ((e.buttons & 1) === 0) {
+    cleanupTabDrag()
+    return
+  }
+  const dx = e.clientX - dragCtx.startX
+  const dy = e.clientY - dragCtx.startY
+  if (!dragCtx.moved && Math.hypot(dx, dy) < 6) return
+
+  if (!dragCtx.moved) {
+    dragCtx.moved = true
+    draggingTabId.value = dragCtx.tab.id
+    switchTab(dragCtx.tab.id)
+  }
+
+  const rect = tabsScrollRef.value?.getBoundingClientRect()
+  const canDetach = tabs.value.length > 1
+  const willDetach =
+    canDetach &&
+    (!rect ||
+      e.clientY > rect.bottom + 20 ||
+      e.clientY < rect.top - 16 ||
+      e.clientX < rect.left - 24 ||
+      e.clientX > rect.right + 24)
+
+  dragGhost.value = {
+    visible: true,
+    x: e.clientX,
+    y: e.clientY,
+    willDetach,
+    name: dragCtx.tab.name,
+    icon: dragCtx.tab.icon,
+  }
+
+  // 在标签栏内横向拖动时支持排序
+  if (!willDetach && rect) {
+    const tabEls = Array.from(document.querySelectorAll('.runner-tab[data-tab-id]')) as HTMLElement[]
+    const fromIdx = tabs.value.findIndex((t) => t.id === dragCtx!.tab.id)
+    for (const el of tabEls) {
+      const targetId = el.dataset.tabId
+      if (!targetId || targetId === dragCtx.tab.id) continue
+      const r = el.getBoundingClientRect()
+      if (e.clientX >= r.left && e.clientX <= r.right) {
+        const toIdx = tabs.value.findIndex((t) => t.id === targetId)
+        if (fromIdx >= 0 && toIdx >= 0 && fromIdx !== toIdx) {
+          const [movedItem] = tabs.value.splice(fromIdx, 1)
+          tabs.value.splice(toIdx, 0, movedItem)
+        }
+        break
+      }
+    }
+  }
+}
+
+async function onTabMouseUp(e: MouseEvent) {
+  if (!dragCtx) return
+  const ctx = dragCtx
+  const shouldDetach = ctx.moved && dragGhost.value.willDetach && tabs.value.length > 1
+  cleanupTabDrag()
+
+  if (shouldDetach) {
+    const toolPayload = ctx.tab.rawTool
+    closeTab(ctx.tab.id)
+    try {
+      await window.muerzhiAPI.detachToolTab(toolPayload, e.screenX, e.screenY)
+    } catch (err) {
+      console.error('detachToolTab failed:', err)
+      addOrSwitchTab(toolPayload)
+    }
+    return
+  }
+
+  if (!ctx.moved) {
+    switchTab(ctx.tab.id)
   }
 }
 
@@ -196,8 +329,8 @@ const handleIframeMessage = async (event: MessageEvent) => {
 }
 
 onMounted(async () => {
-  // 1. 注册新打开标签的全局事件监听
-  if (window.muerzhiAPI?.onOpenToolTab) {
+  // 1. 仅主多标签窗口监听新打开标签事件（独立拖出窗口保持隔离）
+  if (isMainRunner && window.muerzhiAPI?.onOpenToolTab) {
     removeListener = window.muerzhiAPI.onOpenToolTab((tool: CustomToolItem) => {
       if (tool) {
         addOrSwitchTab(tool)
@@ -206,7 +339,9 @@ onMounted(async () => {
   }
 
   // 2. 窗口重获焦点时检测是否有新工具请求打开
-  window.addEventListener('focus', handleWindowFocus)
+  if (isMainRunner) {
+    window.addEventListener('focus', handleWindowFocus)
+  }
   window.addEventListener('message', handleIframeMessage)
 
   // 3. 检查是否有首次启动传来的待打开工具
@@ -221,11 +356,14 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  cleanupTabDrag()
   if (removeListener) {
     removeListener()
     removeListener = null
   }
-  window.removeEventListener('focus', handleWindowFocus)
+  if (isMainRunner) {
+    window.removeEventListener('focus', handleWindowFocus)
+  }
   window.removeEventListener('message', handleIframeMessage)
 })
 </script>
@@ -234,15 +372,16 @@ onUnmounted(() => {
   <Layout title="小工具" accent="tools">
     <!-- 顶栏中部：多标签切换栏 -->
     <template #center>
-      <div class="tabs-scroll-area" data-tauri-drag-region style="-webkit-app-region: drag">
+      <div ref="tabsScrollRef" class="tabs-scroll-area" data-tauri-drag-region style="-webkit-app-region: drag">
         <div class="tabs-container" data-tauri-drag-region style="-webkit-app-region: drag">
           <div
             v-for="tab in tabs"
             :key="tab.id"
+            :data-tab-id="tab.id"
             class="runner-tab"
-            :class="{ active: tab.id === activeTabId }"
-            @click="switchTab(tab.id)"
-            :title="tab.name"
+            :class="{ active: tab.id === activeTabId, dragging: tab.id === draggingTabId }"
+            @mousedown="onTabMouseDown(tab, $event)"
+            :title="tabs.length > 1 ? `${tab.name}（拖出标签页可打开新窗口）` : tab.name"
             style="-webkit-app-region: no-drag"
           >
             <!-- 图标 -->
@@ -330,7 +469,7 @@ onUnmounted(() => {
       </div>
 
       <!-- 多工具保活容器（v-show 保证切换时不销毁 DOM、不丢用户输入状态） -->
-      <div v-else class="iframes-wrapper">
+      <div v-else class="iframes-wrapper" :class="{ 'is-dragging-tab': !!draggingTabId }">
         <template v-for="tab in tabs" :key="tab.id">
           <AntiRevokeTool
             v-if="tab.relativePath === 'builtin://anti-revoke'"
@@ -348,6 +487,18 @@ onUnmounted(() => {
           />
         </template>
       </div>
+    </div>
+
+    <!-- 拖拽标签时的浮动预览胶囊 -->
+    <div
+      v-if="dragGhost.visible"
+      class="tab-drag-ghost"
+      :class="{ detach: dragGhost.willDetach }"
+      :style="{ left: `${dragGhost.x + 12}px`, top: `${dragGhost.y + 12}px` }"
+    >
+      <span v-if="dragGhost.icon" class="ghost-icon">{{ dragGhost.icon }}</span>
+      <span class="ghost-name">{{ dragGhost.name }}</span>
+      <span v-if="dragGhost.willDetach" class="ghost-badge">松手打开新窗口</span>
     </div>
   </Layout>
 </template>
@@ -400,6 +551,47 @@ onUnmounted(() => {
 .runner-tab:hover {
   background: rgba(255, 255, 255, 0.8);
   color: var(--text-primary);
+}
+
+.runner-tab.dragging {
+  opacity: 0.42;
+}
+
+.iframes-wrapper.is-dragging-tab .tool-frame {
+  pointer-events: none;
+}
+
+.tab-drag-ghost {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.16);
+  backdrop-filter: blur(12px);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.tab-drag-ghost.detach {
+  border-color: var(--accent);
+  box-shadow: 0 10px 26px var(--surface-accent-glow);
+}
+
+.ghost-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #ffffff;
 }
 
 .runner-tab.active {

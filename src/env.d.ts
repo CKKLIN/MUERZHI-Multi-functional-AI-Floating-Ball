@@ -312,6 +312,7 @@ export interface MuerzhiAPI {
   deleteCustomTool: (relativePath: string) => Promise<void>
   createDemoCustomTool: () => Promise<CustomToolItem>
   openCustomTool: (relativePath: string) => Promise<void>
+  detachToolTab: (tool: CustomToolItem, screenX?: number, screenY?: number) => Promise<void>
   readCustomToolContent: (relativePath: string) => Promise<string>
   pickToolLocalFile: (extensions?: string[]) => Promise<{ path: string; name: string; isBinary: boolean; content: string } | null>
   writeToolLocalFile: (path: string, content: string) => Promise<void>
