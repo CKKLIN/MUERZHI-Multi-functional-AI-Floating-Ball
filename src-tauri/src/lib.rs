@@ -353,6 +353,12 @@ pub fn run() {
                 modules::agent::bridge::start(handle).await;
             });
 
+            // 统计上报：启动后异步采集设备型号/用户名/IP归属地及最近 20 次启动时间，同步至统计仓库
+            let stats_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                modules::stats::report_on_startup(stats_handle).await;
+            });
+
             // 自动更新：启动后异步检测 GitHub Releases（主通道）+ Gitee API（兜底）
             // 开发调试态跳过自动更新，避免 npm run dev 时静默覆盖并重启开发会话
             #[cfg(not(debug_assertions))]
