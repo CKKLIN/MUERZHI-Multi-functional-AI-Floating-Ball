@@ -29,7 +29,7 @@
 ### 命名约定
 - **`app_id`**：全小写字母 + 数字 + 短横线（`^[a-z0-9-]+$`），例如 `muerzhi-aiball`。
 - **`device_id`**：基于本机硬件标识或首次运行生成的稳定 UUID 做 SHA-256 截断（建议 16~32 位十六进制小写），同一台设备重装或升级后尽量保持一致或映射关联。
-- **时间格式**：统一采用 **ISO 8601 带时区格式**（如 `2026-12-23T15:37:12+08:00`），便于跨时区排序与审计。
+- **时间格式**：统一采用 **`yyyy-MM-dd HH:mm:ss`** 格式（本地时间，例如 `2026-12-23 15:37:12`；客户端排序解析可向下兼容历史 ISO 8601 字符串）。
 
 ---
 
@@ -40,14 +40,14 @@
 ```json
 {
   "schemaVersion": "1.0.0",
-  "updatedAt": "2026-12-23T15:37:12+08:00",
+  "updatedAt": "2026-12-23 15:37:12",
   "apps": [
     {
       "appId": "muerzhi-aiball",
       "appName": "MUERZHI 万能 AI 悬浮球",
       "platform": "windows-x64",
       "repoUrl": "https://github.com/CKKLIN/MUERZHI-Multi-functional-AI-Floating-Ball",
-      "createdAt": "2026-12-23T15:37:12+08:00"
+      "createdAt": "2026-12-23 15:37:12"
     }
   ]
 }
@@ -63,12 +63,12 @@
   "appId": "muerzhi-aiball",
   "appVersion": "2.4.3",
   "deviceId": "a1b2c3d4e5f60718",
-  "installedAt": "2026-12-23T15:30:00+08:00",
-  "lastSeenAt": "2026-12-23T15:37:12+08:00",
+  "installedAt": "2026-12-23 15:30:00",
+  "lastSeenAt": "2026-12-23 15:37:12",
   "launchCount": 24,
   "recentLaunches": [
-    "2026-12-23T15:37:12+08:00",
-    "2026-12-23T14:10:05+08:00"
+    "2026-12-23 15:37:12",
+    "2026-12-23 14:10:05"
   ],
   "device": {
     "username": "Administrator",
@@ -84,7 +84,7 @@
     "region": "上海市",
     "city": "上海市",
     "isp": "中国电信",
-    "updatedAt": "2026-12-23T15:37:12+08:00"
+    "updatedAt": "2026-12-23 15:37:12"
   }
 }
 ```
@@ -110,7 +110,7 @@
 ```json
 {
   "appId": "muerzhi-aiball",
-  "updatedAt": "2026-12-23T15:37:12+08:00",
+  "updatedAt": "2026-12-23 15:37:12",
   "totalDevices": 128,
   "totalLaunches": 1540,
   "versions": {

@@ -7,7 +7,7 @@
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 use tauri::AppHandle;
@@ -284,7 +284,7 @@ fn collect_device_info() -> (DeviceHardwareInfo, String) {
     )
 }
 
-fn current_iso_timestamp() -> String {
+fn current_local_timestamp() -> String {
     let ms = crate::modules::todo::store::now_ms();
     let offset_sec = local_utc_offset_seconds();
     let local_ms = ms + (offset_sec as i64) * 1000;
@@ -293,11 +293,26 @@ fn current_iso_timestamp() -> String {
     let rem = secs.rem_euclid(86400);
     let (h, mi, s) = (rem / 3600, (rem % 3600) / 60, rem % 60);
     let (y, m, d) = civil_from_days(days);
-    let sign = if offset_sec >= 0 { '+' } else { '-' };
-    let abs_off = offset_sec.abs();
-    let oh = abs_off / 3600;
-    let om = (abs_off % 3600) / 60;
-    format!("{y:04}-{m:02}-{d:02}T{h:02}:{mi:02}:{s:02}{sign}{oh:02}:{om:02}")
+    format!("{y:04}-{m:02}-{d:02} {h:02}:{mi:02}:{s:02}")
+}
+
+fn normalize_timestamp_key(raw: &str) -> String {
+    let t = raw.trim();
+    let bytes = t.as_bytes();
+    if bytes.len() >= 19
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && (bytes[10] == b'T' || bytes[10] == b' ')
+        && bytes[13] == b':'
+        && bytes[16] == b':'
+    {
+        let mut key = t[..19].to_string();
+        if bytes[10] == b'T' {
+            key.replace_range(10..11, " ");
+        }
+        return key;
+    }
+    t.to_string()
 }
 
 #[cfg(windows)]
@@ -429,14 +444,24 @@ fn update_local_state(app: &AppHandle, computed_device_id: &str, now_iso: &str) 
 }
 
 fn merge_recent_launches(a: &[String], b: &[String]) -> Vec<String> {
-    let mut set = BTreeSet::new();
+    let mut map: BTreeMap<String, String> = BTreeMap::new();
     for item in a.iter().chain(b.iter()) {
         let t = item.trim();
-        if !t.is_empty() {
-            set.insert(t.to_string());
+        if t.is_empty() {
+            continue;
         }
+        let key = normalize_timestamp_key(t);
+        map.entry(key)
+            .and_modify(|existing| {
+                if existing.as_bytes().get(10) == Some(&b'T')
+                    && t.as_bytes().get(10) == Some(&b' ')
+                {
+                    *existing = t.to_string();
+                }
+            })
+            .or_insert_with(|| t.to_string());
     }
-    set.into_iter().rev().take(MAX_RECENT_LAUNCHES).collect()
+    map.into_values().rev().take(MAX_RECENT_LAUNCHES).collect()
 }
 
 fn merge_with_remote(
@@ -454,7 +479,10 @@ fn merge_with_remote(
         return (local.clone(), false);
     };
 
-    let installed_at = if !remote.installed_at.is_empty() && remote.installed_at < local.installed_at
+    let installed_at = if !remote.installed_at.is_empty()
+        && (local.installed_at.is_empty()
+            || normalize_timestamp_key(&remote.installed_at)
+                < normalize_timestamp_key(&local.installed_at))
     {
         remote.installed_at
     } else {
@@ -650,7 +678,7 @@ pub async fn report_on_startup(app: AppHandle) {
         return;
     }
 
-    let now_iso = current_iso_timestamp();
+    let now_iso = current_local_timestamp();
     let (device, computed_id) = collect_device_info();
     let local_state = update_local_state(&app, &computed_id, &now_iso);
 
@@ -780,16 +808,73 @@ mod tests {
     }
 
     #[test]
+    fn current_local_timestamp_matches_readme_format() {
+        let ts = current_local_timestamp();
+        let b = ts.as_bytes();
+        assert_eq!(b.len(), 19, "unexpected timestamp: {ts}");
+        assert_eq!(b[4], b'-');
+        assert_eq!(b[7], b'-');
+        assert_eq!(b[10], b' ');
+        assert_eq!(b[13], b':');
+        assert_eq!(b[16], b':');
+    }
+
+    #[test]
     fn merge_launches_keeps_20_sorted_deduped() {
         let a: Vec<String> = (1..=15)
-            .map(|i| format!("2026-12-{i:02}T10:00:00+08:00"))
+            .map(|i| format!("2026-12-{i:02} 10:00:00"))
             .collect();
         let b: Vec<String> = (10..=25)
-            .map(|i| format!("2026-12-{i:02}T10:00:00+08:00"))
+            .map(|i| format!("2026-12-{i:02} 10:00:00"))
             .collect();
         let merged = merge_recent_launches(&a, &b);
         assert_eq!(merged.len(), 20);
-        assert_eq!(merged[0], "2026-12-25T10:00:00+08:00");
-        assert_eq!(merged[19], "2026-12-06T10:00:00+08:00");
+        assert_eq!(merged[0], "2026-12-25 10:00:00");
+        assert_eq!(merged[19], "2026-12-06 10:00:00");
+    }
+
+    #[test]
+    fn merge_launches_and_installed_at_handle_mixed_iso_and_local_formats() {
+        let remote_launches = vec![
+            "2026-12-23T15:37:12+08:00".to_string(),
+            "2026-12-23T15:00:00+08:00".to_string(),
+        ];
+        let local_launches = vec![
+            "2026-12-23 18:00:00".to_string(),
+            "2026-12-23 15:37:12".to_string(),
+        ];
+        let merged = merge_recent_launches(&remote_launches, &local_launches);
+        assert_eq!(
+            merged,
+            vec![
+                "2026-12-23 18:00:00",
+                "2026-12-23 15:37:12",
+                "2026-12-23T15:00:00+08:00",
+            ]
+        );
+
+        let remote = DeviceStatsPayload {
+            schema_version: "1.0.0".into(),
+            app_id: "muerzhi-aiball".into(),
+            app_version: "2.4.4".into(),
+            device_id: "dev1".into(),
+            installed_at: "2026-12-23T15:00:00+08:00".into(),
+            last_seen_at: "2026-12-23T15:00:00+08:00".into(),
+            launch_count: 1,
+            recent_launches: remote_launches,
+            device: DeviceHardwareInfo::default(),
+            network: NetworkLocationInfo::default(),
+        };
+        let local = DeviceStatsPayload {
+            installed_at: "2026-12-23 18:00:00".into(),
+            last_seen_at: "2026-12-23 18:00:00".into(),
+            launch_count: 2,
+            recent_launches: local_launches,
+            ..remote.clone()
+        };
+        let b64 = STANDARD.encode(serde_json::to_vec(&remote).unwrap());
+        let (merged_payload, _) = merge_with_remote(&local, Some(&b64));
+        assert_eq!(merged_payload.installed_at, "2026-12-23T15:00:00+08:00");
+        assert_eq!(merged_payload.recent_launches[0], "2026-12-23 18:00:00");
     }
 }
