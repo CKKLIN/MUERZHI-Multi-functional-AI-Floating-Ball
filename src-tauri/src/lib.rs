@@ -274,6 +274,11 @@ pub fn run() {
             agent_resolve_permission,
             agent_dismiss_question,
             agent_submit_question,
+            // 移动端远程工作台桥接
+            modules::mobile::mobile_bridge_get_status,
+            modules::mobile::mobile_bridge_regenerate_token,
+            modules::mobile::mobile_bridge_set_config,
+            modules::mobile::mobile_bridge_install_cloudflared,
         ])
         .on_window_event(|window, event| {
             if window.label() == "tray-menu" {
@@ -351,6 +356,12 @@ pub fn run() {
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 modules::agent::bridge::start(handle).await;
+            });
+
+            // 移动端远程工作台桥接服务（默认 127.0.0.1:60020，供 frp / Cloudflare Tunnel 转发）
+            let mobile_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                modules::mobile::start(mobile_handle).await;
             });
 
             // 统计上报：启动后异步采集设备型号/用户名/IP归属地及最近 20 次启动时间，同步至统计仓库
@@ -670,6 +681,7 @@ async fn shutdown_subsystems(app: &AppHandle) {
         }
     }
     modules::agent::bridge::stop();
+    modules::mobile::MobileServer::global().stop();
     modules::todo::scheduler::stop();
     // 手动转换（GIF/转码/合并）不在录制 phase 里，90s 等待逻辑管不到；app.exit 不级联
     // 子进程 —— 不在这里 kill 的话退出后 ffmpeg.exe 变孤儿继续吃 CPU

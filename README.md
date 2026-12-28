@@ -304,6 +304,16 @@ cd src-tauri && cargo test --test unit -- --ignored --nocapture
 
 ---
 
+## 📱 移动端配套工作台（MUERZHI 工作台）
+
+搭配 Android 客户端 **[MUERZHI 工作台](https://github.com/CKKLIN/MUERZHI-Workbench)**（[Gitee 镜像](https://gitee.com/ckklin/MUERZHI-Workbench)），可在手机端通过公网安全连接本机桌面服务：
+
+- **远程 AI 审批**：手机端实时接收 Claude Code / Antigravity / ZCode 的权限审批与提问弹窗，支持远程「允许 / 始终允许 / 拒绝」及回复。
+- **待办双向同步**：手机端随时增删改、完成或置顶贴屏待办/备忘录，实时同步刷新桌面待办与贴屏便签。
+- **设置窗口一键启动**：在悬浮球 **设置 → 远程工作台服务器** 中一键启停服务、查看/复制/重置 `Bearer Token`，并内置 `cloudflared` 公网穿透托管（自动提取公网地址，支持一键安装组件）。
+
+---
+
 ## ❓ 常见问题排查 (FAQ)
 
 <details>

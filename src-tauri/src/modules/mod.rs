@@ -3,11 +3,13 @@
 
 pub mod agent;
 pub mod anti_revoke;
+pub mod audio_stream;
 pub mod autostart;
 pub mod commands;
 pub mod cooling;
 pub mod i18n;
 pub mod media;
+pub mod mobile;
 pub mod recording;
 pub mod settings;
 pub mod snipaste;

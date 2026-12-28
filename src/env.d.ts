@@ -139,6 +139,21 @@ export interface SaveDialogResult {
   filePath: string | null
 }
 
+export interface MobileBridgeStatus {
+  enabled: boolean
+  port: number
+  token: string
+  running: boolean
+  configPath: string
+  publicUrl: string | null
+  tunnelRunning: boolean
+  tunnelError: string | null
+  cloudflaredInstalled: boolean
+  tunnelMode: 'named' | 'quick'
+  tunnelToken: string
+  fixedUrl: string
+}
+
 export interface MuerzhiAPI {
   // Screen capture
   getSources: (types?: string[]) => Promise<CaptureSource[]>
@@ -279,6 +294,16 @@ export interface MuerzhiAPI {
   getFloatingBallSettings: () => Promise<FloatingBallSettings>
   setFloatingBallSettings: (patch: Partial<FloatingBallSettings>) => Promise<FloatingBallSettings>
   resetFloatingBallPosition: () => Promise<void>
+  mobileBridgeGetStatus: () => Promise<MobileBridgeStatus>
+  mobileBridgeRegenerateToken: () => Promise<MobileBridgeStatus>
+  mobileBridgeSetConfig: (opts: {
+    enabled?: boolean
+    port?: number
+    tunnelMode?: 'named' | 'quick'
+    tunnelToken?: string
+    fixedUrl?: string
+  }) => Promise<MobileBridgeStatus>
+  mobileBridgeInstallCloudflared: () => Promise<MobileBridgeStatus>
   getAppI18n: () => Promise<{ locale: AppLocale; messages: Record<string, string> }>
   onAppLocaleChanged: (callback: (data: { locale: AppLocale }) => void) => () => void
   onAppThemeChanged: (callback: (data: { theme: AppTheme }) => void) => () => void

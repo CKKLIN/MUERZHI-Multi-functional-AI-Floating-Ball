@@ -567,7 +567,7 @@ onUnmounted(() => {
             <!-- 贴屏：两种状态（未贴=灰 / 已贴=靛蓝高亮） -->
             <button class="act pin" :class="{ on: it.pinned }" v-tip="it.pinned ? t('todo.unpin') : t('todo.pin')"
               @click="store.togglePin(it.id)">
-              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 17v5"/><path d="M6 3h12v2a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V3z"/><path d="M10 9l-1 12"/><path d="M14 9l1 12"/></svg>
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>
             </button>
             <button class="act" v-tip="t('todo.edit')" @click="store.startEdit(it.id)">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg>

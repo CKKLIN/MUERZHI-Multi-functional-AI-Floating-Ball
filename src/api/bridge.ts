@@ -410,6 +410,20 @@ const muerzhiAPI = {
   setFloatingBallSettings: (patch: Record<string, unknown>) => cmd<Record<string, unknown>>('set_floating_ball_settings', { patch }),
   resetFloatingBallPosition: () => cmd<void>('reset_floating_ball_position'),
 
+  // ===== 移动端远程工作台桥接 =====
+  mobileBridgeGetStatus: () => cmd<import('../env.d.ts').MobileBridgeStatus>('mobile_bridge_get_status'),
+  mobileBridgeRegenerateToken: () => cmd<import('../env.d.ts').MobileBridgeStatus>('mobile_bridge_regenerate_token'),
+  mobileBridgeSetConfig: (opts: {
+    enabled?: boolean
+    port?: number
+    tunnelMode?: 'named' | 'quick'
+    tunnelToken?: string
+    fixedUrl?: string
+  }) =>
+    cmd<import('../env.d.ts').MobileBridgeStatus>('mobile_bridge_set_config', opts),
+  mobileBridgeInstallCloudflared: () =>
+    cmd<import('../env.d.ts').MobileBridgeStatus>('mobile_bridge_install_cloudflared'),
+
   // ===== i18n =====
   getAppI18n: () => cmd<{ locale: string; messages: Record<string, string> }>('get_app_i18n'),
   onAppLocaleChanged: (callback: (data: { locale: string }) => void) =>

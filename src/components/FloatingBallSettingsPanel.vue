@@ -1,8 +1,8 @@
 // src/components/FloatingBallSettingsPanel.vue
 // 悬浮球专属设置面板 —— 复用 AiSettingsPanel 的 CSS 变量与 .settings-group/.setting-row/.toggle-btn 结构
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
-import type { BallMenuKey, AppLocale, AppTheme } from '../env.d.ts'
+import { ref, onMounted, onUnmounted } from 'vue'
+import type { BallMenuKey, AppLocale, AppTheme, MobileBridgeStatus } from '../env.d.ts'
 import { t } from '../stores/i18n'
 import { getTheme, setLocalTheme } from '../stores/theme'
 
@@ -17,6 +17,19 @@ const menuItems = ref<Record<BallMenuKey, boolean>>({
   record: true, snip: true, ai: true, todo: true, tools: true, settings: true,
 })
 const loading = ref(true)
+const mobileStatus = ref<MobileBridgeStatus | null>(null)
+const mobilePortInput = ref(60020)
+const mobileTunnelMode = ref<'named' | 'quick'>('named')
+const mobileTunnelTokenInput = ref('')
+const mobileFixedUrlInput = ref('')
+const mobileBusy = ref(false)
+const tokenCopied = ref(false)
+const urlCopied = ref(false)
+const allCopied = ref(false)
+const showToken = ref(false)
+const showTunnelGuide = ref(false)
+const installingTunnel = ref(false)
+let tunnelPollTimer: ReturnType<typeof setInterval> | null = null
 
 /** 悬浮球菜单开关清单（key 与主进程 MENU_CATALOG / 设置 menuItems 一致）；label 走 i18n */
 const BALL_MENUS: { key: BallMenuKey; labelKey: string }[] = [
@@ -30,11 +43,20 @@ const BALL_MENUS: { key: BallMenuKey; labelKey: string }[] = [
 
 async function loadSettings() {
   try {
-    const [s, ver] = await Promise.all([
+    const [s, ver, mb] = await Promise.all([
       window.muerzhiAPI.getFloatingBallSettings(),
       window.muerzhiAPI.getAppVersion().catch(() => ''),
+      window.muerzhiAPI.mobileBridgeGetStatus().catch(() => null),
     ])
     if (ver) appVersion.value = ver
+    if (mb) {
+      mobileStatus.value = mb
+      mobilePortInput.value = mb.port
+      mobileTunnelMode.value = mb.tunnelMode === 'quick' ? 'quick' : 'named'
+      mobileTunnelTokenInput.value = mb.tunnelToken || ''
+      mobileFixedUrlInput.value = mb.fixedUrl || ''
+      ensureTunnelPolling()
+    }
     visible.value = s.visible
     alwaysOnTop.value = s.alwaysOnTop
     openAtLogin.value = s.openAtLogin
@@ -180,7 +202,172 @@ function openRepo() {
   })
 }
 
+function stopTunnelPolling() {
+  if (tunnelPollTimer) {
+    clearInterval(tunnelPollTimer)
+    tunnelPollTimer = null
+  }
+}
+
+function ensureTunnelPolling() {
+  const s = mobileStatus.value
+  if (s && s.running && s.tunnelRunning && !s.publicUrl) {
+    if (!tunnelPollTimer) {
+      tunnelPollTimer = setInterval(async () => {
+        try {
+          const next = await window.muerzhiAPI.mobileBridgeGetStatus()
+          mobileStatus.value = next
+          if (!next.running || !next.tunnelRunning || next.publicUrl) {
+            stopTunnelPolling()
+          }
+        } catch {
+          stopTunnelPolling()
+        }
+      }, 1500)
+    }
+  } else {
+    stopTunnelPolling()
+  }
+}
+
+async function setTunnelMode(mode: 'named' | 'quick') {
+  if (mobileBusy.value || mobileTunnelMode.value === mode) return
+  mobileTunnelMode.value = mode
+  mobileBusy.value = true
+  try {
+    const next = await window.muerzhiAPI.mobileBridgeSetConfig({ tunnelMode: mode })
+    mobileStatus.value = next
+    mobileTunnelMode.value = next.tunnelMode === 'quick' ? 'quick' : 'named'
+    mobileFixedUrlInput.value = next.fixedUrl || ''
+    ensureTunnelPolling()
+  } catch (e) {
+    console.error('[FloatingBallSettingsPanel] setTunnelMode error:', e)
+  } finally {
+    mobileBusy.value = false
+  }
+}
+
+async function saveNamedTunnelConfig() {
+  if (mobileBusy.value) return
+  mobileBusy.value = true
+  try {
+    const next = await window.muerzhiAPI.mobileBridgeSetConfig({
+      tunnelMode: 'named',
+      tunnelToken: mobileTunnelTokenInput.value,
+      fixedUrl: mobileFixedUrlInput.value,
+    })
+    mobileStatus.value = next
+    mobileTunnelMode.value = next.tunnelMode
+    mobileTunnelTokenInput.value = next.tunnelToken
+    mobileFixedUrlInput.value = next.fixedUrl
+    ensureTunnelPolling()
+  } catch (e) {
+    console.error('[FloatingBallSettingsPanel] saveNamedTunnelConfig error:', e)
+  } finally {
+    mobileBusy.value = false
+  }
+}
+
+async function toggleMobileServer() {
+  if (!mobileStatus.value || mobileBusy.value) return
+  mobileBusy.value = true
+  try {
+    const next = await window.muerzhiAPI.mobileBridgeSetConfig({
+      enabled: !mobileStatus.value.enabled,
+    })
+    mobileStatus.value = next
+    mobilePortInput.value = next.port
+    ensureTunnelPolling()
+  } catch (e) {
+    console.error('[FloatingBallSettingsPanel] toggleMobileServer error:', e)
+  } finally {
+    mobileBusy.value = false
+  }
+}
+
+async function applyMobilePort() {
+  if (mobileBusy.value) return
+  const p = Number(mobilePortInput.value)
+  if (!Number.isInteger(p) || p < 1024 || p > 65535) return
+  mobileBusy.value = true
+  try {
+    const next = await window.muerzhiAPI.mobileBridgeSetConfig({ port: p })
+    mobileStatus.value = next
+    mobilePortInput.value = next.port
+    ensureTunnelPolling()
+  } catch (e) {
+    console.error('[FloatingBallSettingsPanel] applyMobilePort error:', e)
+  } finally {
+    mobileBusy.value = false
+  }
+}
+
+async function installCloudflared() {
+  if (installingTunnel.value) return
+  installingTunnel.value = true
+  try {
+    mobileStatus.value = await window.muerzhiAPI.mobileBridgeInstallCloudflared()
+    ensureTunnelPolling()
+  } catch (e) {
+    console.error('[FloatingBallSettingsPanel] installCloudflared error:', e)
+  } finally {
+    installingTunnel.value = false
+  }
+}
+
+async function regenerateMobileToken() {
+  if (mobileBusy.value) return
+  mobileBusy.value = true
+  try {
+    mobileStatus.value = await window.muerzhiAPI.mobileBridgeRegenerateToken()
+  } catch (e) {
+    console.error('[FloatingBallSettingsPanel] regenerateMobileToken error:', e)
+  } finally {
+    mobileBusy.value = false
+  }
+}
+
+async function copyMobileUrl() {
+  const url = mobileStatus.value?.publicUrl
+  if (!url) return
+  try {
+    await navigator.clipboard.writeText(url)
+    urlCopied.value = true
+    setTimeout(() => { urlCopied.value = false }, 1800)
+  } catch (e) {
+    console.error('[FloatingBallSettingsPanel] copyMobileUrl error:', e)
+  }
+}
+
+async function copyMobileToken() {
+  const token = mobileStatus.value?.token
+  if (!token) return
+  try {
+    await navigator.clipboard.writeText(token)
+    tokenCopied.value = true
+    setTimeout(() => {
+      tokenCopied.value = false
+    }, 1800)
+  } catch (e) {
+    console.error('[FloatingBallSettingsPanel] copyMobileToken error:', e)
+  }
+}
+
+async function copyAllMobileConfig() {
+  const s = mobileStatus.value
+  if (!s) return
+  const text = `公网服务器地址: ${s.publicUrl ?? `http://127.0.0.1:${s.port}`}\nBearer Token: ${s.token}`
+  try {
+    await navigator.clipboard.writeText(text)
+    allCopied.value = true
+    setTimeout(() => { allCopied.value = false }, 1800)
+  } catch (e) {
+    console.error('[FloatingBallSettingsPanel] copyAllMobileConfig error:', e)
+  }
+}
+
 onMounted(loadSettings)
+onUnmounted(stopTunnelPolling)
 </script>
 
 <template>
@@ -302,6 +489,153 @@ onMounted(loadSettings)
               @click="toggleOpenAtLogin"
             >
               <span class="glass-toggle-knob"></span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. 手机工作台服务器（方案 B 桥接） -->
+      <div class="glass-section" v-if="mobileStatus">
+        <div class="glass-section-label">
+          <span>远程工作台服务器</span>
+          <span class="server-status-pill" :class="{ on: mobileStatus.running }">
+            {{ mobileStatus.running ? `运行中 · 127.0.0.1:${mobileStatus.port}` : '已停止' }}
+          </span>
+        </div>
+        <div class="glass-card">
+          <div class="glass-row" v-tip="'开启后允许手机端 MUERZHI 工作台通过公网穿透（frp / Cloudflare Tunnel）连接本机'">
+            <span class="glass-row-title">{{ mobileStatus.running ? '停止服务器' : '启动服务器' }}</span>
+            <button
+              class="glass-toggle"
+              :class="{ on: mobileStatus.enabled }"
+              :aria-pressed="mobileStatus.enabled"
+              :disabled="mobileBusy"
+              @click="toggleMobileServer"
+            >
+              <span class="glass-toggle-knob"></span>
+            </button>
+          </div>
+          <div class="glass-row">
+            <span class="glass-row-title">隧道模式</span>
+            <div class="glass-segmented">
+              <button
+                class="glass-seg-btn"
+                :class="{ on: mobileTunnelMode === 'named' }"
+                :disabled="mobileBusy"
+                @click="setTunnelMode('named')"
+              >
+                固定隧道
+              </button>
+              <button
+                class="glass-seg-btn"
+                :class="{ on: mobileTunnelMode === 'quick' }"
+                :disabled="mobileBusy"
+                @click="setTunnelMode('quick')"
+              >
+                临时隧道
+              </button>
+            </div>
+          </div>
+          <template v-if="mobileTunnelMode === 'named'">
+            <div class="glass-row">
+              <span class="glass-row-title">固定域名</span>
+              <input
+                v-model="mobileFixedUrlInput"
+                type="text"
+                placeholder="https://muerzhi.yourdomain.com"
+                class="server-text-input"
+              />
+            </div>
+            <div class="glass-row">
+              <span class="glass-row-title">Tunnel Token</span>
+              <div class="server-port-wrap">
+                <input
+                  v-model="mobileTunnelTokenInput"
+                  type="password"
+                  placeholder="Cloudflare Tunnel Token"
+                  class="server-text-input server-token-input"
+                />
+                <button class="glass-pill-btn" :disabled="mobileBusy" @click="saveNamedTunnelConfig">
+                  应用
+                </button>
+              </div>
+            </div>
+            <div class="glass-row server-guide-toggle-row">
+              <span class="server-hint-text">固定隧道配置步骤</span>
+              <button class="glass-pill-btn" @click="showTunnelGuide = !showTunnelGuide">
+                {{ showTunnelGuide ? '收起指南 ▴' : '查看指南 ▾' }}
+              </button>
+            </div>
+            <div class="server-guide-box" v-if="showTunnelGuide">
+              <div><b>1. 准备域名：</b>将域名免费托管至 Cloudflare。</div>
+              <div><b>2. 创建隧道：</b>登录 <code>one.dash.cloudflare.com</code> → Networks → Tunnels → Create a tunnel（选 Cloudflared）。</div>
+              <div><b>3. 绑定路由：</b>Public Hostname 填子域名，Service 选 <code>HTTP</code>，URL 填 <code>127.0.0.1:{{ mobileStatus.port }}</code>。</div>
+              <div><b>4. 填入参数：</b>把安装命令里的 <code>eyJ...</code> 填到上方 <b>Tunnel Token</b>，完整 <code>https://域名</code> 填到 <b>固定域名</b> 并点「应用」。</div>
+              <div class="server-guide-sub">无域名时：同 Wi-Fi 可直接用默认局域网地址；也可安装 Tailscale 后把虚拟 IP 地址填到固定域名，或切到「临时隧道」走公网。</div>
+            </div>
+          </template>
+          <div class="glass-row">
+            <span class="glass-row-title">监听端口</span>
+            <div class="server-port-wrap">
+              <input
+                v-model.number="mobilePortInput"
+                type="number"
+                min="1024"
+                max="65535"
+                class="server-port-input"
+              />
+              <button
+                class="glass-pill-btn"
+                :disabled="mobileBusy || mobilePortInput === mobileStatus.port"
+                @click="applyMobilePort"
+              >
+                应用
+              </button>
+            </div>
+          </div>
+          <div class="glass-row">
+            <span class="glass-row-title">公网服务器地址</span>
+            <div class="server-token-wrap" v-if="mobileStatus.publicUrl">
+              <code class="server-token-code server-url-code">{{ mobileStatus.publicUrl }}</code>
+              <button class="glass-pill-btn" @click="copyMobileUrl">
+                {{ urlCopied ? '已复制' : '复制' }}
+              </button>
+            </div>
+            <div class="server-token-wrap" v-else-if="!mobileStatus.cloudflaredInstalled">
+              <button class="glass-pill-btn" :disabled="installingTunnel" @click="installCloudflared">
+                {{ installingTunnel ? '下载中...' : '一键安装穿透组件' }}
+              </button>
+            </div>
+            <span class="server-hint-text" v-else-if="mobileStatus.tunnelRunning">
+              正在获取公网地址...
+            </span>
+            <span class="server-hint-text" v-else>
+              {{ mobileStatus.tunnelError || '启动服务器后自动生成' }}
+            </span>
+          </div>
+          <div class="glass-row">
+            <span class="glass-row-title">Bearer Token</span>
+            <div class="server-token-wrap">
+              <code class="server-token-code">
+                {{ showToken ? mobileStatus.token : `${mobileStatus.token.slice(0, 6)}••••••${mobileStatus.token.slice(-4)}` }}
+              </code>
+              <button class="glass-pill-btn" @click="showToken = !showToken">
+                {{ showToken ? '隐藏' : '查看' }}
+              </button>
+              <button class="glass-pill-btn" @click="copyMobileToken">
+                {{ tokenCopied ? '已复制' : '复制' }}
+              </button>
+              <button class="glass-pill-btn" :disabled="mobileBusy" @click="regenerateMobileToken">
+                重置
+              </button>
+            </div>
+          </div>
+          <div class="glass-row server-hint-row" v-if="mobileStatus.running">
+            <span class="server-hint-text">
+              {{ mobileStatus.tunnelError || '将上方「服务器地址」和「Bearer Token」填入手机端 MUERZHI 工作台即可使用' }}
+            </span>
+            <button class="glass-pill-btn" @click="copyAllMobileConfig">
+              {{ allCopied ? '已复制全部' : '一键复制全部' }}
             </button>
           </div>
         </div>
@@ -520,6 +854,115 @@ onMounted(loadSettings)
 
 .glass-pill-btn:active {
   transform: scale(0.97);
+}
+
+.server-status-pill {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  background: rgba(148, 163, 184, 0.22);
+  color: rgba(58, 62, 82, 0.78);
+}
+
+.server-status-pill.on {
+  background: rgba(16, 185, 129, 0.16);
+  color: #047857;
+}
+
+.server-port-wrap,
+.server-token-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.server-port-input {
+  width: 72px;
+  padding: 3px 8px;
+  font-size: 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: rgba(255, 255, 255, 0.75);
+  color: rgba(24, 26, 40, 0.92);
+  outline: none;
+}
+
+.server-text-input {
+  width: 210px;
+  padding: 4px 8px;
+  font-size: 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: rgba(255, 255, 255, 0.75);
+  color: rgba(24, 26, 40, 0.92);
+  outline: none;
+}
+
+.server-token-input {
+  width: 152px;
+}
+
+.server-token-code {
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: rgba(42, 46, 66, 0.85);
+  background: rgba(255, 255, 255, 0.65);
+  padding: 2px 6px;
+  border-radius: 6px;
+  user-select: all;
+}
+
+.server-url-code {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.server-hint-row {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.server-hint-text {
+  font-size: 11px;
+  color: rgba(58, 62, 82, 0.72);
+  word-break: break-all;
+}
+
+.server-guide-toggle-row {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.server-guide-box {
+  margin: 0 12px 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  font-size: 11px;
+  line-height: 1.65;
+  color: rgba(42, 46, 66, 0.86);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.server-guide-box code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(82, 116, 148, 0.12);
+}
+
+.server-guide-sub {
+  margin-top: 3px;
+  color: rgba(58, 62, 82, 0.7);
 }
 
 /* 圆角滑动条 */

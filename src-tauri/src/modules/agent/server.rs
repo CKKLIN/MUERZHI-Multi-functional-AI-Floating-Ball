@@ -662,6 +662,20 @@ async fn try_listen(
             "/custom-tool/{*path}",
             get(handle_custom_tool_http).options(handle_custom_tool_options),
         )
+        .route(
+            "/api/tools/notify",
+            post(crate::modules::mobile::handle_tools_notify)
+                .options(crate::modules::mobile::handle_tools_options),
+        )
+        .route(
+            "/api/tools/notifications",
+            get(crate::modules::mobile::handle_tools_notifications_list)
+                .options(crate::modules::mobile::handle_tools_options),
+        )
+        .route(
+            "/api/tools/sdk.js",
+            get(crate::modules::mobile::handle_tools_sdk_js),
+        )
         .with_state(app);
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     let mut shutdown_rx = AgentServer::global().shutdown_rx.clone();
