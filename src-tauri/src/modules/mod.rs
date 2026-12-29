@@ -10,6 +10,7 @@ pub mod cooling;
 pub mod i18n;
 pub mod media;
 pub mod mobile;
+pub mod mobile_mirror;
 pub mod recording;
 pub mod settings;
 pub mod snipaste;

@@ -1,6 +1,7 @@
 // 窗口体系模块索引：P1 主/AI/设置/关于；P2 悬浮球 + 后续（区域选择/AI岛/便签/提醒/散热面板）
 pub mod ai_island;
 pub mod floating_ball;
+pub mod phone_mirror;
 pub mod region;
 pub mod todo_windows;
 pub mod tray_menu;

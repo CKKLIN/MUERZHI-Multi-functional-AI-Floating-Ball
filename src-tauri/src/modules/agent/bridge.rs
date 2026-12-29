@@ -48,6 +48,7 @@ pub fn broadcast_state(payload: Value) {
 /// 广播队首卡片（对齐 webContents.send('agent-card-update')）
 /// 卡片到达时若 AI 岛不存在则自动创建（「按需懒创建」语义：审批卡必须可见才有意义）
 pub fn notify_card_change(card: Value) {
+    crate::modules::mobile::MobileServer::global().broadcast_event("agent_updated", serde_json::json!({}));
     let Some(app) = app() else { return };
     if !card.is_null() && app.get_webview_window("ai-island").is_none() {
         crate::modules::windows::ai_island::show_island(&app);

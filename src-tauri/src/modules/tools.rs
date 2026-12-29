@@ -77,9 +77,12 @@ pub fn builtin_resident_tools() -> Vec<CustomToolItem> {
 }
 
 /// 自定义工具根目录：
-/// dev 模式放项目根目录下的 custom-tools，生产环境放 %APPDATA%\com.muerzhi.aiball\custom-tools
+/// 统一放 %APPDATA%\com.muerzhi.aiball\custom-tools（本地运行与下载版一致）
 pub fn tools_dir(app: &AppHandle) -> PathBuf {
-    crate::modules::settings::settings_dir(app).join("custom-tools")
+    app.path()
+        .app_data_dir()
+        .unwrap_or_else(|_| PathBuf::from("."))
+        .join("custom-tools")
 }
 
 /// 确保工具目录存在；如果不存在则自动创建，并默认释放一个示例工具

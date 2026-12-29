@@ -279,6 +279,12 @@ pub fn run() {
             modules::mobile::mobile_bridge_regenerate_token,
             modules::mobile::mobile_bridge_set_config,
             modules::mobile::mobile_bridge_install_cloudflared,
+            // 手机实时投屏与反控窗口
+            modules::windows::phone_mirror::open_phone_mirror_window,
+            modules::windows::phone_mirror::close_phone_mirror_window,
+            modules::windows::phone_mirror::get_phone_mirror_info,
+            modules::windows::phone_mirror::set_phone_mirror_always_on_top,
+            modules::windows::phone_mirror::resize_phone_mirror_aspect,
         ])
         .on_window_event(|window, event| {
             if window.label() == "tray-menu" {

@@ -18,7 +18,6 @@ const menuItems = ref<Record<BallMenuKey, boolean>>({
 })
 const loading = ref(true)
 const mobileStatus = ref<MobileBridgeStatus | null>(null)
-const mobilePortInput = ref(60020)
 const mobileTunnelMode = ref<'named' | 'quick'>('named')
 const mobileTunnelTokenInput = ref('')
 const mobileFixedUrlInput = ref('')
@@ -26,8 +25,6 @@ const mobileBusy = ref(false)
 const tokenCopied = ref(false)
 const urlCopied = ref(false)
 const allCopied = ref(false)
-const showToken = ref(false)
-const showTunnelGuide = ref(false)
 const installingTunnel = ref(false)
 let tunnelPollTimer: ReturnType<typeof setInterval> | null = null
 
@@ -51,7 +48,6 @@ async function loadSettings() {
     if (ver) appVersion.value = ver
     if (mb) {
       mobileStatus.value = mb
-      mobilePortInput.value = mb.port
       mobileTunnelMode.value = mb.tunnelMode === 'quick' ? 'quick' : 'named'
       mobileTunnelTokenInput.value = mb.tunnelToken || ''
       mobileFixedUrlInput.value = mb.fixedUrl || ''
@@ -276,27 +272,9 @@ async function toggleMobileServer() {
       enabled: !mobileStatus.value.enabled,
     })
     mobileStatus.value = next
-    mobilePortInput.value = next.port
     ensureTunnelPolling()
   } catch (e) {
     console.error('[FloatingBallSettingsPanel] toggleMobileServer error:', e)
-  } finally {
-    mobileBusy.value = false
-  }
-}
-
-async function applyMobilePort() {
-  if (mobileBusy.value) return
-  const p = Number(mobilePortInput.value)
-  if (!Number.isInteger(p) || p < 1024 || p > 65535) return
-  mobileBusy.value = true
-  try {
-    const next = await window.muerzhiAPI.mobileBridgeSetConfig({ port: p })
-    mobileStatus.value = next
-    mobilePortInput.value = next.port
-    ensureTunnelPolling()
-  } catch (e) {
-    console.error('[FloatingBallSettingsPanel] applyMobilePort error:', e)
   } finally {
     mobileBusy.value = false
   }
@@ -324,6 +302,14 @@ async function regenerateMobileToken() {
     console.error('[FloatingBallSettingsPanel] regenerateMobileToken error:', e)
   } finally {
     mobileBusy.value = false
+  }
+}
+
+async function openPhoneMirror() {
+  try {
+    await window.muerzhiAPI.openPhoneMirrorWindow()
+  } catch (e) {
+    console.error('[FloatingBallSettingsPanel] openPhoneMirror error:', e)
   }
 }
 
@@ -494,7 +480,7 @@ onUnmounted(stopTunnelPolling)
         </div>
       </div>
 
-      <!-- 4. 手机工作台服务器（方案 B 桥接） -->
+      <!-- 4. 手机工作台服务器 -->
       <div class="glass-section" v-if="mobileStatus">
         <div class="glass-section-label">
           <span>远程工作台服务器</span>
@@ -503,8 +489,8 @@ onUnmounted(stopTunnelPolling)
           </span>
         </div>
         <div class="glass-card">
-          <div class="glass-row" v-tip="'开启后允许手机端 MUERZHI 工作台通过公网穿透（frp / Cloudflare Tunnel）连接本机'">
-            <span class="glass-row-title">{{ mobileStatus.running ? '停止服务器' : '启动服务器' }}</span>
+          <div class="glass-row">
+            <span class="glass-row-title">启用远程服务</span>
             <button
               class="glass-toggle"
               :class="{ on: mobileStatus.enabled }"
@@ -513,6 +499,15 @@ onUnmounted(stopTunnelPolling)
               @click="toggleMobileServer"
             >
               <span class="glass-toggle-knob"></span>
+            </button>
+          </div>
+          <div class="glass-row">
+            <span class="glass-row-title">手机实时投屏与反控</span>
+            <button
+              class="glass-btn"
+              @click="openPhoneMirror"
+            >
+              打开投屏窗口
             </button>
           </div>
           <div class="glass-row">
@@ -560,41 +555,9 @@ onUnmounted(stopTunnelPolling)
                 </button>
               </div>
             </div>
-            <div class="glass-row server-guide-toggle-row">
-              <span class="server-hint-text">固定隧道配置步骤</span>
-              <button class="glass-pill-btn" @click="showTunnelGuide = !showTunnelGuide">
-                {{ showTunnelGuide ? '收起指南 ▴' : '查看指南 ▾' }}
-              </button>
-            </div>
-            <div class="server-guide-box" v-if="showTunnelGuide">
-              <div><b>1. 准备域名：</b>将域名免费托管至 Cloudflare。</div>
-              <div><b>2. 创建隧道：</b>登录 <code>one.dash.cloudflare.com</code> → Networks → Tunnels → Create a tunnel（选 Cloudflared）。</div>
-              <div><b>3. 绑定路由：</b>Public Hostname 填子域名，Service 选 <code>HTTP</code>，URL 填 <code>127.0.0.1:{{ mobileStatus.port }}</code>。</div>
-              <div><b>4. 填入参数：</b>把安装命令里的 <code>eyJ...</code> 填到上方 <b>Tunnel Token</b>，完整 <code>https://域名</code> 填到 <b>固定域名</b> 并点「应用」。</div>
-              <div class="server-guide-sub">无域名时：同 Wi-Fi 可直接用默认局域网地址；也可安装 Tailscale 后把虚拟 IP 地址填到固定域名，或切到「临时隧道」走公网。</div>
-            </div>
           </template>
           <div class="glass-row">
-            <span class="glass-row-title">监听端口</span>
-            <div class="server-port-wrap">
-              <input
-                v-model.number="mobilePortInput"
-                type="number"
-                min="1024"
-                max="65535"
-                class="server-port-input"
-              />
-              <button
-                class="glass-pill-btn"
-                :disabled="mobileBusy || mobilePortInput === mobileStatus.port"
-                @click="applyMobilePort"
-              >
-                应用
-              </button>
-            </div>
-          </div>
-          <div class="glass-row">
-            <span class="glass-row-title">公网服务器地址</span>
+            <span class="glass-row-title">公网地址</span>
             <div class="server-token-wrap" v-if="mobileStatus.publicUrl">
               <code class="server-token-code server-url-code">{{ mobileStatus.publicUrl }}</code>
               <button class="glass-pill-btn" @click="copyMobileUrl">
@@ -610,18 +573,15 @@ onUnmounted(stopTunnelPolling)
               正在获取公网地址...
             </span>
             <span class="server-hint-text" v-else>
-              {{ mobileStatus.tunnelError || '启动服务器后自动生成' }}
+              {{ mobileStatus.tunnelError || '启动后自动生成' }}
             </span>
           </div>
           <div class="glass-row">
             <span class="glass-row-title">Bearer Token</span>
             <div class="server-token-wrap">
               <code class="server-token-code">
-                {{ showToken ? mobileStatus.token : `${mobileStatus.token.slice(0, 6)}••••••${mobileStatus.token.slice(-4)}` }}
+                {{ `${mobileStatus.token.slice(0, 6)}••••••${mobileStatus.token.slice(-4)}` }}
               </code>
-              <button class="glass-pill-btn" @click="showToken = !showToken">
-                {{ showToken ? '隐藏' : '查看' }}
-              </button>
               <button class="glass-pill-btn" @click="copyMobileToken">
                 {{ tokenCopied ? '已复制' : '复制' }}
               </button>
@@ -630,12 +590,10 @@ onUnmounted(stopTunnelPolling)
               </button>
             </div>
           </div>
-          <div class="glass-row server-hint-row" v-if="mobileStatus.running">
-            <span class="server-hint-text">
-              {{ mobileStatus.tunnelError || '将上方「服务器地址」和「Bearer Token」填入手机端 MUERZHI 工作台即可使用' }}
-            </span>
+          <div class="glass-row server-hint-row">
+            <span class="server-hint-text">{{ mobileStatus.tunnelError || '' }}</span>
             <button class="glass-pill-btn" @click="copyAllMobileConfig">
-              {{ allCopied ? '已复制全部' : '一键复制全部' }}
+              {{ allCopied ? '已复制地址与 Token' : '一键复制地址和 Token' }}
             </button>
           </div>
         </div>

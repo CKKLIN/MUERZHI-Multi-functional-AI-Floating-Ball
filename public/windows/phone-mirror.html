@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>手机投屏 · MUERZHI</title>
+  <style>
+    :root {
+      --accent: #527494;
+      --accent-light: #779AB9;
+      --accent-grad: linear-gradient(135deg, #779AB9 0%, #527494 100%);
+      --accent-glow: rgba(82, 116, 148, 0.28);
+      --text-primary: rgba(28, 30, 44, 0.92);
+      --text-secondary: rgba(58, 62, 82, 0.72);
+      --glass-border: rgba(255, 255, 255, 0.78);
+      --glass-surface: rgba(255, 255, 255, 0.62);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--text-primary);
+    }
+    .shell {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: linear-gradient(155deg, #eff4f8 0%, #e4ecf3 50%, #edf3f7 100%);
+      border: 1px solid rgba(82, 116, 148, 0.18);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    }
+    .shell::before,
+    .shell::after {
+      content: "";
+      position: absolute;
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 0;
+    }
+    .shell::before {
+      width: 240px;
+      height: 240px;
+      top: -80px;
+      left: -60px;
+      background: radial-gradient(circle, rgba(82, 116, 148, 0.26) 0%, rgba(119, 154, 185, 0.08) 60%, transparent 100%);
+    }
+    .shell::after {
+      width: 220px;
+      height: 220px;
+      bottom: -70px;
+      right: -50px;
+      background: radial-gradient(circle, rgba(119, 154, 185, 0.24) 0%, rgba(162, 192, 218, 0.08) 60%, transparent 100%);
+    }
+    .topbar {
+      position: relative;
+      z-index: 2;
+      height: 42px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 10px 0 14px;
+      background: rgba(255, 255, 255, 0.56);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid rgba(82, 116, 148, 0.12);
+      gap: 8px;
+      cursor: grab;
+    }
+    .topbar:active { cursor: grabbing; }
+    .title-area {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      flex: 1;
+    }
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #9aa3b2;
+      flex-shrink: 0;
+      transition: background 0.2s, box-shadow 0.2s;
+    }
+    .status-dot.connected {
+      background: #22c55e;
+      box-shadow: 0 0 8px rgba(34, 197, 94, 0.55);
+    }
+    .title-text {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .stats-badge {
+      font-size: 10.5px;
+      font-weight: 500;
+      color: var(--accent);
+      background: rgba(82, 116, 148, 0.11);
+      border: 1px solid rgba(82, 116, 148, 0.16);
+      padding: 2px 7px;
+      border-radius: 99px;
+      white-space: nowrap;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+      cursor: default;
+    }
+    .icon-btn {
+      width: 26px;
+      height: 26px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .icon-btn:hover {
+      background: rgba(255, 255, 255, 0.78);
+      border-color: rgba(82, 116, 148, 0.15);
+      color: var(--text-primary);
+    }
+    .icon-btn.active {
+      background: var(--accent-grad);
+      color: #fff;
+      box-shadow: 0 2px 6px var(--accent-glow);
+    }
+    .icon-btn.close:hover {
+      background: #e5484d;
+      border-color: #e5484d;
+      color: #fff;
+    }
+    .quality-select {
+      height: 25px;
+      border-radius: 7px;
+      border: 1px solid rgba(82, 116, 148, 0.22);
+      background: rgba(255, 255, 255, 0.72);
+      color: var(--text-primary);
+      font-size: 11px;
+      font-weight: 500;
+      padding: 0 6px;
+      outline: none;
+      cursor: pointer;
+    }
+    .quality-select:hover {
+      background: rgba(255, 255, 255, 0.92);
+    }
+    .stage {
+      position: relative;
+      z-index: 1;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 6px;
+    }
+    .phone-frame {
+      position: relative;
+      max-width: 100%;
+      max-height: 100%;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      border-radius: 12px;
+      background: #000;
+      overflow: hidden;
+      box-shadow: 0 6px 20px rgba(32, 46, 68, 0.18);
+    }
+    .phone-frame.visible {
+      display: flex;
+    }
+    #screenCanvas {
+      max-width: 100%;
+      max-height: 100%;
+      width: auto;
+      height: auto;
+      border-radius: 12px;
+      background: #000;
+      cursor: pointer;
+      touch-action: none;
+      display: block;
+    }
+    .placeholder {
+      position: absolute;
+      inset: 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 10px;
+      padding: 24px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.56);
+      border: 1px solid var(--glass-border);
+      backdrop-filter: blur(12px);
+    }
+    .placeholder-icon {
+      width: 50px;
+      height: 50px;
+      border-radius: 14px;
+      background: rgba(82, 116, 148, 0.12);
+      border: 1px solid rgba(82, 116, 148, 0.18);
+      color: var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .placeholder h3 {
+      font-size: 14.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .placeholder p {
+      font-size: 12px;
+      line-height: 1.6;
+      color: var(--text-secondary);
+      max-width: 260px;
+    }
+    .text-bar {
+      position: relative;
+      z-index: 2;
+      display: none;
+      padding: 7px 12px;
+      background: rgba(255, 255, 255, 0.62);
+      border-top: 1px solid rgba(82, 116, 148, 0.12);
+      gap: 7px;
+      align-items: center;
+    }
+    .text-bar.open { display: flex; }
+    .text-bar input {
+      flex: 1;
+      height: 30px;
+      border-radius: 8px;
+      border: 1px solid rgba(82, 116, 148, 0.22);
+      background: rgba(255, 255, 255, 0.85);
+      color: var(--text-primary);
+      padding: 0 10px;
+      font-size: 12px;
+      outline: none;
+      user-select: text;
+    }
+    .text-bar input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(82, 116, 148, 0.14);
+    }
+    .text-bar button {
+      height: 30px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: none;
+      background: var(--accent-grad);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 2px 6px var(--accent-glow);
+    }
+    .navbar {
+      position: relative;
+      z-index: 2;
+      height: 44px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      background: rgba(255, 255, 255, 0.56);
+      backdrop-filter: blur(14px);
+      border-top: 1px solid rgba(82, 116, 148, 0.12);
+      padding: 0 8px;
+      gap: 4px;
+    }
+    .nav-btn {
+      flex: 1;
+      height: 30px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .nav-btn:hover {
+      background: rgba(255, 255, 255, 0.82);
+      border-color: rgba(82, 116, 148, 0.14);
+      color: var(--accent);
+    }
+    .nav-btn:active { transform: scale(0.96); }
+    .touch-ripple {
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 2px solid rgba(82, 116, 148, 0.95);
+      background: rgba(119, 154, 185, 0.35);
+      pointer-events: none;
+      z-index: 5;
+      transform: translate(-50%, -50%) scale(0.6);
+      opacity: 0;
+      transition: transform 0.22s ease-out, opacity 0.22s ease-out;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div id="topbar" class="topbar" data-tauri-drag-region>
+      <div class="title-area" data-tauri-drag-region>
+        <span id="statusDot" class="status-dot"></span>
+        <span id="titleText" class="title-text" data-tauri-drag-region>手机实时投屏</span>
+        <span id="statsBadge" class="stats-badge">等待连接</span>
+      </div>
+      <div class="top-actions">
+        <select id="qualitySelect" class="quality-select" title="画质预设">
+          <option value="smooth">流畅 720p</option>
+          <option value="balanced" selected>高清 1080p</option>
+          <option value="hd">超清 60帧</option>
+        </select>
+        <button id="btnText" class="icon-btn" title="发送文字到手机">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg>
+        </button>
+        <button id="btnPin" class="icon-btn" title="窗口置顶">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+        </button>
+        <button id="btnClose" class="icon-btn close" title="关闭窗口">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="stage" class="stage">
+      <div id="phoneFrame" class="phone-frame">
+        <canvas id="screenCanvas"></canvas>
+      </div>
+      <div id="touchRipple" class="touch-ripple"></div>
+      <div id="placeholder" class="placeholder">
+        <div class="placeholder-icon">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>
+        </div>
+        <h3>等待手机端开始投屏</h3>
+        <p>请在手机「MUERZHI 工作台」中打开「手机实时投屏与反控」，开启无障碍服务后可直接鼠标键盘反控。</p>
+      </div>
+    </div>
+
+    <div id="textBar" class="text-bar">
+      <input id="textInput" type="text" placeholder="输入文字并发送到手机当前焦点输入框…" />
+      <button id="btnSendText">发送</button>
+    </div>
+
+    <div class="navbar">
+      <button class="nav-btn" data-key="back" title="返回">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+        <span>返回</span>
+      </button>
+      <button class="nav-btn" data-key="home" title="回到桌面">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/></svg>
+        <span>桌面</span>
+      </button>
+      <button class="nav-btn" data-key="recents" title="最近任务">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="5" y="5" rx="2"/></svg>
+        <span>任务</span>
+      </button>
+      <button class="nav-btn" data-key="notifications" title="下拉通知栏">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
+        <span>通知</span>
+      </button>
+      <button class="nav-btn" data-key="lock" title="锁屏">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <span>锁屏</span>
+      </button>
+    </div>
+  </div>
+
+  <script>
+    const invoke = window.__TAURI__?.core?.invoke;
+    const getCurrentWindow = window.__TAURI__?.window?.getCurrentWindow;
+    const topbar = document.getElementById('topbar');
+    const phoneFrame = document.getElementById('phoneFrame');
+    const canvas = document.getElementById('screenCanvas');
+    const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+    const placeholder = document.getElementById('placeholder');
+    const statusDot = document.getElementById('statusDot');
+    const titleText = document.getElementById('titleText');
+    const statsBadge = document.getElementById('statsBadge');
+    const stage = document.getElementById('stage');
+    const touchRipple = document.getElementById('touchRipple');
+    const qualitySelect = document.getElementById('qualitySelect');
+    const textBar = document.getElementById('textBar');
+    const textInput = document.getElementById('textInput');
+
+    // 显式兜底顶部栏拖拽，避免交互子元素外偶发无法拖动
+    topbar.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      if (e.target.closest('button, select, input, .top-actions')) return;
+      try {
+        getCurrentWindow?.().startDragging();
+      } catch {}
+    });
+
+    let ws = null;
+    let decoder = null;
+    let spsPps = null;
+    let hasKeyFrame = false;
+    let phoneConnected = false;
+    let pinned = false;
+    let lastOrientationKey = '';
+    let frameCount = 0;
+    let lastFps = 0;
+    let lastMoveSentAt = 0;
+    let lastWheelSentAt = 0;
+    let pointerDown = false;
+
+    function sendCmd(obj) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(obj));
+      }
+    }
+
+    function concatBytes(a, b) {
+      const out = new Uint8Array(a.length + b.length);
+      out.set(a, 0);
+      out.set(b, a.length);
+      return out;
+    }
+
+    function fitPhoneFrameSize() {
+      if (!canvas.width || !canvas.height) return;
+      const availW = Math.max(120, stage.clientWidth - 12);
+      const availH = Math.max(160, stage.clientHeight - 12);
+      const ratio = canvas.width / canvas.height;
+      let drawW = availW;
+      let drawH = drawW / ratio;
+      if (drawH > availH) {
+        drawH = availH;
+        drawW = drawH * ratio;
+      }
+      canvas.style.width = `${Math.floor(drawW)}px`;
+      canvas.style.height = `${Math.floor(drawH)}px`;
+    }
+
+    window.addEventListener('resize', fitPhoneFrameSize);
+
+    function resetDecoder() {
+      hasKeyFrame = false;
+      if (decoder) {
+        try { decoder.close(); } catch {}
+        decoder = null;
+      }
+      if (!('VideoDecoder' in window)) {
+        statsBadge.textContent = '不支持 WebCodecs';
+        return;
+      }
+      decoder = new VideoDecoder({
+        output: (frame) => {
+          if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
+            canvas.width = frame.displayWidth;
+            canvas.height = frame.displayHeight;
+            phoneFrame.classList.add('visible');
+            placeholder.style.display = 'none';
+            fitPhoneFrameSize();
+            const orientKey = frame.displayWidth > frame.displayHeight ? 'L' : 'P';
+            if (orientKey !== lastOrientationKey) {
+              lastOrientationKey = orientKey;
+              invoke?.('resize_phone_mirror_aspect', {
+                width: frame.displayWidth,
+                height: frame.displayHeight,
+              }).catch(() => {});
+            }
+          }
+          ctx.drawImage(frame, 0, 0);
+          frame.close();
+          frameCount++;
+        },
+        error: (err) => {
+          console.error('[PhoneMirror] VideoDecoder error:', err);
+          hasKeyFrame = false;
+          sendCmd({ type: 'request_idr' });
+        },
+      });
+      decoder.configure({
+        codec: 'avc1.64002A',
+        hardwareAcceleration: 'prefer-hardware',
+        optimizeForLatency: true,
+      });
+    }
+
+    function handleVideoPacket(buf) {
+      if (buf.byteLength <= 13) return;
+      const view = new DataView(buf);
+      const pktType = view.getUint8(0);
+      if (pktType !== 0x01) return;
+
+      const flags = view.getUint32(1, true);
+      const ptsUs = Number(view.getBigUint64(5, true));
+      const payload = new Uint8Array(buf, 13);
+
+      const isConfig = (flags & 2) !== 0;
+      const isKey = (flags & 1) !== 0;
+
+      if (isConfig) {
+        spsPps = payload.slice();
+        hasKeyFrame = false;
+        return;
+      }
+
+      if (!decoder || decoder.state === 'closed') {
+        resetDecoder();
+      }
+      if (!decoder || decoder.state !== 'configured') return;
+
+      if (isKey) {
+        hasKeyFrame = true;
+      } else if (!hasKeyFrame) {
+        return;
+      }
+
+      // 拥塞保护：积压超过 1 帧时立即丢弃普通 P 帧，超过 6 帧请求新关键帧
+      if (!isKey && decoder.decodeQueueSize > 1) {
+        if (decoder.decodeQueueSize > 6) {
+          hasKeyFrame = false;
+          sendCmd({ type: 'request_idr' });
+        }
+        return;
+      }
+
+      const chunkBytes = (isKey && spsPps) ? concatBytes(spsPps, payload) : payload;
+      try {
+        decoder.decode(new EncodedVideoChunk({
+          type: isKey ? 'key' : 'delta',
+          timestamp: ptsUs,
+          data: chunkBytes,
+        }));
+      } catch (e) {
+        console.warn('[PhoneMirror] decode failed, requesting IDR', e);
+        hasKeyFrame = false;
+        sendCmd({ type: 'request_idr' });
+      }
+    }
+
+    function updateUiDisconnected() {
+      phoneConnected = false;
+      statusDot.classList.remove('connected');
+      statsBadge.textContent = '未连接';
+      phoneFrame.classList.remove('visible');
+      placeholder.style.display = 'flex';
+      hasKeyFrame = false;
+      lastOrientationKey = '';
+    }
+
+    async function connectWs() {
+      try {
+        const info = await invoke('get_phone_mirror_info');
+        if (!info || !info.port || !info.token) {
+          statsBadge.textContent = '桥接服务未启动';
+          setTimeout(connectWs, 2000);
+          return;
+        }
+        const url = `ws://127.0.0.1:${info.port}/api/mobile/mirror/viewer/ws?token=${encodeURIComponent(info.token)}`;
+        ws = new WebSocket(url);
+        ws.binaryType = 'arraybuffer';
+
+        ws.onopen = () => {
+          resetDecoder();
+          sendCmd({ type: 'request_idr' });
+        };
+
+        ws.onmessage = (ev) => {
+          if (ev.data instanceof ArrayBuffer) {
+            handleVideoPacket(ev.data);
+            return;
+          }
+          try {
+            const msg = JSON.parse(ev.data);
+            if (msg.type === 'phone_connected') {
+              phoneConnected = true;
+              statusDot.classList.add('connected');
+              statsBadge.textContent = '已连接';
+              resetDecoder();
+              sendCmd({ type: 'request_idr' });
+            } else if (msg.type === 'phone_disconnected') {
+              updateUiDisconnected();
+            } else if (msg.type === 'meta') {
+              if (msg.device) {
+                titleText.textContent = `${msg.device} · 投屏`;
+              }
+              if (msg.width && msg.height) {
+                statsBadge.textContent = `${msg.width}×${msg.height} · ${lastFps}fps`;
+              }
+            }
+          } catch {}
+        };
+
+        ws.onclose = () => {
+          updateUiDisconnected();
+          setTimeout(connectWs, 1500);
+        };
+        ws.onerror = () => {
+          try { ws.close(); } catch {}
+        };
+      } catch {
+        setTimeout(connectWs, 2000);
+      }
+    }
+
+    function getNormCoords(e) {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      const x = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+      const y = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
+      return { x: Number(x.toFixed(4)), y: Number(y.toFixed(4)) };
+    }
+
+    function showRipple(clientX, clientY) {
+      const stageRect = stage.getBoundingClientRect();
+      touchRipple.style.left = `${clientX - stageRect.left}px`;
+      touchRipple.style.top = `${clientY - stageRect.top}px`;
+      touchRipple.style.opacity = '1';
+      touchRipple.style.transform = 'translate(-50%, -50%) scale(1)';
+      setTimeout(() => {
+        touchRipple.style.opacity = '0';
+        touchRipple.style.transform = 'translate(-50%, -50%) scale(0.6)';
+      }, 180);
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (!phoneConnected || e.button !== 0) return;
+      const pt = getNormCoords(e);
+      if (!pt) return;
+      pointerDown = true;
+      canvas.setPointerCapture(e.pointerId);
+      showRipple(e.clientX, e.clientY);
+      sendCmd({ type: 'touch', action: 'down', x: pt.x, y: pt.y });
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (!pointerDown || !phoneConnected) return;
+      const now = performance.now();
+      if (now - lastMoveSentAt < 16) return;
+      lastMoveSentAt = now;
+      const pt = getNormCoords(e);
+      if (pt) sendCmd({ type: 'touch', action: 'move', x: pt.x, y: pt.y });
+    });
+
+    const endPointer = (e) => {
+      if (!pointerDown) return;
+      pointerDown = false;
+      const pt = getNormCoords(e) || { x: 0.5, y: 0.5 };
+      sendCmd({ type: 'touch', action: 'up', x: pt.x, y: pt.y });
+    };
+    canvas.addEventListener('pointerup', endPointer);
+    canvas.addEventListener('pointercancel', endPointer);
+
+    canvas.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      if (phoneConnected) sendCmd({ type: 'key', code: 'back' });
+    });
+
+    canvas.addEventListener('wheel', (e) => {
+      if (!phoneConnected) return;
+      e.preventDefault();
+      const now = performance.now();
+      if (now - lastWheelSentAt < 110) return;
+      lastWheelSentAt = now;
+      const pt = getNormCoords(e);
+      if (!pt) return;
+      sendCmd({ type: 'scroll', x: pt.x, y: pt.y, dy: e.deltaY > 0 ? 1 : -1 });
+    }, { passive: false });
+
+    document.querySelectorAll('.nav-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const code = btn.getAttribute('data-key');
+        if (code) sendCmd({ type: 'key', code });
+      });
+    });
+
+    qualitySelect.addEventListener('change', () => {
+      sendCmd({ type: 'quality', preset: qualitySelect.value });
+    });
+
+    document.getElementById('btnPin').addEventListener('click', async () => {
+      pinned = !pinned;
+      document.getElementById('btnPin').classList.toggle('active', pinned);
+      await invoke?.('set_phone_mirror_always_on_top', { onTop: pinned });
+    });
+
+    document.getElementById('btnText').addEventListener('click', () => {
+      const open = textBar.classList.toggle('open');
+      document.getElementById('btnText').classList.toggle('active', open);
+      if (open) textInput.focus();
+      setTimeout(fitPhoneFrameSize, 20);
+    });
+
+    const submitText = () => {
+      const val = textInput.value;
+      if (!val) return;
+      sendCmd({ type: 'text', text: val });
+      textInput.value = '';
+    };
+    document.getElementById('btnSendText').addEventListener('click', submitText);
+    textInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') submitText();
+    });
+
+    document.getElementById('btnClose').addEventListener('click', () => {
+      invoke?.('close_phone_mirror_window');
+    });
+
+    setInterval(() => {
+      lastFps = frameCount;
+      frameCount = 0;
+      if (phoneConnected && canvas.width > 0) {
+        statsBadge.textContent = `${canvas.width}×${canvas.height} · ${lastFps}fps`;
+      }
+    }, 1000);
+
+    connectWs();
+  </script>
+</body>
+</html>

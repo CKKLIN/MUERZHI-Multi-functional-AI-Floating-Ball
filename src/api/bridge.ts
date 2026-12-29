@@ -423,6 +423,7 @@ const muerzhiAPI = {
     cmd<import('../env.d.ts').MobileBridgeStatus>('mobile_bridge_set_config', opts),
   mobileBridgeInstallCloudflared: () =>
     cmd<import('../env.d.ts').MobileBridgeStatus>('mobile_bridge_install_cloudflared'),
+  openPhoneMirrorWindow: () => cmd<void>('open_phone_mirror_window'),
 
   // ===== i18n =====
   getAppI18n: () => cmd<{ locale: string; messages: Record<string, string> }>('get_app_i18n'),

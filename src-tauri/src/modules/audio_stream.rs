@@ -1,20 +1,110 @@
-// 电脑系统音频实时推流（WASAPI Loopback 32kHz 16-bit 单声道 PCM → 零延迟 mpsc 推送给手机端）
+// 电脑系统音频实时推流（WASAPI Loopback 48kHz 16-bit 单声道 PCM → IMA ADPCM 4:1 压缩推流）
 // 仅在有手机客户端连接 /api/mobile/audio/stream 时启动采集，断开后自动停止释放资源。
 
 use axum::body::Bytes;
 use futures_core::Stream;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(feature = "screen-capture")]
+use std::sync::atomic::Ordering;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll};
 use tokio::sync::mpsc;
 
-pub const STREAM_SAMPLE_RATE: u32 = 32_000;
-/// 每帧 20ms（640 samples * 2 bytes = 1280 bytes），兼顾低延迟与网络包效率
-const FRAME_BYTES: usize = 1280;
-/// 每个客户端最多缓冲 6 帧（~120ms），慢客户端自动丢帧，绝不积压延迟
-const CLIENT_QUEUE_CAP: usize = 6;
+#[cfg(feature = "screen-capture")]
+pub const STREAM_SAMPLE_RATE: u32 = 48_000;
+/// 每帧 10ms = 480 样本（960 字节 PCM → 244 字节 IMA ADPCM，原生 48kHz 音质，带宽 24KB/s）
+#[cfg(feature = "screen-capture")]
+const FRAME_SAMPLES: usize = 480;
+#[cfg(feature = "screen-capture")]
+const FRAME_PCM_BYTES: usize = FRAME_SAMPLES * 2;
+/// 每个客户端最多缓冲 8 帧（~80ms），严控服务端排队延迟
+#[cfg(feature = "screen-capture")]
+const CLIENT_QUEUE_CAP: usize = 8;
 
+#[cfg(feature = "screen-capture")]
+const IMA_INDEX_TABLE: [i32; 16] = [
+    -1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8,
+];
+
+#[cfg(feature = "screen-capture")]
+const IMA_STEP_TABLE: [i32; 89] = [
+    7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66,
+    73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449,
+    494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272,
+    2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493,
+    10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767,
+];
+
+/// 将 480 样本（960 字节小端 i16 PCM）压缩为 244 字节自包含 IMA ADPCM 包
+#[cfg(feature = "screen-capture")]
+fn encode_adpcm_frame(pcm: &[u8], step_index: &mut i32) -> Bytes {
+    let mut out = Vec::with_capacity(4 + (FRAME_SAMPLES - 1).div_ceil(2));
+    let s0 = i16::from_le_bytes([pcm[0], pcm[1]]);
+    let mut predictor = s0 as i32;
+    let init_idx = (*step_index).clamp(0, 88);
+
+    out.extend_from_slice(&s0.to_le_bytes());
+    out.push(init_idx as u8);
+    out.push(0);
+
+    let mut cur_byte: u8 = 0;
+    for i in 1..FRAME_SAMPLES {
+        let sample = i16::from_le_bytes([pcm[i * 2], pcm[i * 2 + 1]]) as i32;
+        let step = IMA_STEP_TABLE[*step_index as usize];
+        let mut diff = sample - predictor;
+        let mut code: u8 = 0;
+        if diff < 0 {
+            code = 8;
+            diff = -diff;
+        }
+        let mut temp_step = step;
+        if diff >= temp_step {
+            code |= 4;
+            diff -= temp_step;
+        }
+        temp_step >>= 1;
+        if diff >= temp_step {
+            code |= 2;
+            diff -= temp_step;
+        }
+        temp_step >>= 1;
+        if diff >= temp_step {
+            code |= 1;
+        }
+
+        let mut delta = step >> 3;
+        if (code & 4) != 0 {
+            delta += step;
+        }
+        if (code & 2) != 0 {
+            delta += step >> 1;
+        }
+        if (code & 1) != 0 {
+            delta += step >> 2;
+        }
+        if (code & 8) != 0 {
+            predictor -= delta;
+        } else {
+            predictor += delta;
+        }
+        predictor = predictor.clamp(-32768, 32767);
+        *step_index = (*step_index + IMA_INDEX_TABLE[(code & 0x0f) as usize]).clamp(0, 88);
+
+        if (i - 1) % 2 == 0 {
+            cur_byte = code & 0x0f;
+        } else {
+            cur_byte |= (code & 0x0f) << 4;
+            out.push(cur_byte);
+        }
+    }
+    if (FRAME_SAMPLES - 1) % 2 != 0 {
+        out.push(cur_byte);
+    }
+    Bytes::from(out)
+}
+
+#[allow(dead_code)]
 pub struct AudioStreamHub {
     clients: Mutex<Vec<mpsc::Sender<Bytes>>>,
     running: Arc<AtomicBool>,
@@ -46,10 +136,12 @@ impl AudioStreamHub {
         }
     }
 
+    #[cfg(feature = "screen-capture")]
     fn has_clients(&self) -> bool {
         !self.clients.lock().unwrap().is_empty()
     }
 
+    #[cfg(feature = "screen-capture")]
     fn broadcast(&self, frame: Bytes) {
         let mut clients = self.clients.lock().unwrap();
         clients.retain(|tx| match tx.try_send(frame.clone()) {
@@ -72,8 +164,14 @@ impl AudioStreamHub {
         std::thread::Builder::new()
             .name("mobile-audio-stream".to_string())
             .spawn(move || {
-                if let Err(e) = loopback_stream_loop(&running) {
-                    log::warn!("[AudioStream] 停止: {e}");
+                let hub = AudioStreamHub::global();
+                while hub.has_clients() && running.load(Ordering::SeqCst) {
+                    if let Err(e) = loopback_stream_loop(&running) {
+                        log::warn!("[AudioStream] 采集异常，准备重连默认设备: {e}");
+                        std::thread::sleep(std::time::Duration::from_millis(800));
+                    } else {
+                        break;
+                    }
                 }
                 running.store(false, Ordering::SeqCst);
             })
@@ -138,16 +236,29 @@ fn loopback_stream_loop(running: &AtomicBool) -> Result<(), String> {
         .start_stream()
         .map_err(|e| format!("音频流启动失败: {e}"))?;
 
-    let mut queue: VecDeque<u8> = VecDeque::with_capacity(FRAME_BYTES * 8);
+    let mut queue: VecDeque<u8> = VecDeque::with_capacity(FRAME_PCM_BYTES * 8);
     let hub = AudioStreamHub::global();
+    let silence_pcm = vec![0u8; FRAME_PCM_BYTES];
+    let mut zero_idx = 0i32;
+    let silence_packet = encode_adpcm_frame(&silence_pcm, &mut zero_idx);
+    let mut step_index = 0i32;
+    let mut last_send = std::time::Instant::now();
 
     while hub.has_clients() && running.load(Ordering::SeqCst) {
         let _ = capture.read_from_device_to_deque(&mut queue);
-        while queue.len() >= FRAME_BYTES {
-            let frame: Vec<u8> = queue.drain(..FRAME_BYTES).collect();
-            hub.broadcast(Bytes::from(frame));
+        if queue.len() >= FRAME_PCM_BYTES {
+            while queue.len() >= FRAME_PCM_BYTES {
+                let frame: Vec<u8> = queue.drain(..FRAME_PCM_BYTES).collect();
+                let encoded = encode_adpcm_frame(&frame, &mut step_index);
+                hub.broadcast(encoded);
+            }
+            last_send = std::time::Instant::now();
+        } else if queue.is_empty() && last_send.elapsed() >= std::time::Duration::from_millis(1000) {
+            // 仅在完全静音且超过 1 秒无音频数据时发保活静音包，避免打断正常音频连续性
+            hub.broadcast(silence_packet.clone());
+            last_send = std::time::Instant::now();
         }
-        let _ = h_event.wait_for_event(30);
+        let _ = h_event.wait_for_event(10);
     }
 
     let _ = client.stop_stream();

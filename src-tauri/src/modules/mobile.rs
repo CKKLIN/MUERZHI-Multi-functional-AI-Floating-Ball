@@ -3,20 +3,25 @@
 // 配置文件保存在 app_data_dir()/mobile-bridge.json（含自动生成的随机 Token）。
 
 use axum::{
+    body::Bytes,
     extract::{Path, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post, put},
     Json, Router,
 };
+use futures_core::Stream;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::task::{Context, Poll};
 use tauri::{AppHandle, Manager};
 use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::sync::mpsc;
 
 pub const DEFAULT_MOBILE_PORT: u16 = 60020;
 
@@ -37,7 +42,7 @@ pub struct MobileBridgeConfig {
     pub fixed_url: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolNotification {
     pub id: u64,
@@ -154,7 +159,25 @@ pub struct MobileServer {
     pub tunnel_error: Arc<Mutex<Option<String>>>,
     pub tunnel_child: Arc<Mutex<Option<tokio::process::Child>>>,
     pub notifications: Arc<Mutex<Vec<ToolNotification>>>,
+    pub notifications_path: Arc<Mutex<Option<PathBuf>>>,
     pub next_notification_id: Arc<AtomicU64>,
+    pub event_clients: Arc<Mutex<Vec<mpsc::Sender<Bytes>>>>,
+}
+
+pub struct SseEventStream {
+    rx: mpsc::Receiver<Bytes>,
+}
+
+impl Stream for SseEventStream {
+    type Item = Result<Bytes, std::convert::Infallible>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        match Pin::new(&mut self.rx).poll_recv(cx) {
+            Poll::Ready(Some(bytes)) => Poll::Ready(Some(Ok(bytes))),
+            Poll::Ready(None) => Poll::Ready(None),
+            Poll::Pending => Poll::Pending,
+        }
+    }
 }
 
 impl MobileServer {
@@ -173,9 +196,71 @@ impl MobileServer {
                 tunnel_error: Arc::new(Mutex::new(None)),
                 tunnel_child: Arc::new(Mutex::new(None)),
                 notifications: Arc::new(Mutex::new(Vec::new())),
+                notifications_path: Arc::new(Mutex::new(None)),
                 next_notification_id: Arc::new(AtomicU64::new(1)),
+                event_clients: Arc::new(Mutex::new(Vec::new())),
             }
         })
+    }
+
+    pub fn subscribe_events(&self) -> SseEventStream {
+        let (tx, rx) = mpsc::channel(64);
+        let _ = tx.try_send(Bytes::from_static(b"event: init\ndata: {\"ok\":true}\n\n"));
+        {
+            let mut clients = self.event_clients.lock().unwrap();
+            clients.push(tx.clone());
+        }
+        // 每 20 秒发送 SSE 心跳，防止隧道或移动网络断开空闲长连接
+        tauri::async_runtime::spawn(async move {
+            let mut ticker = tokio::time::interval(std::time::Duration::from_secs(20));
+            ticker.tick().await;
+            loop {
+                ticker.tick().await;
+                if tx.send(Bytes::from_static(b": keepalive\n\n")).await.is_err() {
+                    break;
+                }
+            }
+        });
+        SseEventStream { rx }
+    }
+
+    pub fn broadcast_event(&self, event_type: &str, payload: Value) {
+        let frame = format!("event: {event_type}\ndata: {payload}\n\n");
+        let bytes = Bytes::from(frame.into_bytes());
+        let mut clients = self.event_clients.lock().unwrap();
+        clients.retain(|tx| match tx.try_send(bytes.clone()) {
+            Ok(()) => true,
+            Err(mpsc::error::TrySendError::Full(_)) => true,
+            Err(mpsc::error::TrySendError::Closed(_)) => false,
+        });
+    }
+
+    pub fn init_notifications_store(&self, app: &AppHandle) {
+        let path = app
+            .path()
+            .app_data_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join("mobile-notifications.json");
+        *self.notifications_path.lock().unwrap() = Some(path.clone());
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            if let Ok(items) = serde_json::from_str::<Vec<ToolNotification>>(&text) {
+                let max_id = items.iter().map(|n| n.id).max().unwrap_or(0);
+                self.next_notification_id.store(max_id + 1, Ordering::SeqCst);
+                *self.notifications.lock().unwrap() = items;
+            }
+        }
+    }
+
+    fn save_notifications_snapshot(&self, items: &[ToolNotification]) {
+        let path = self.notifications_path.lock().unwrap().clone();
+        if let Some(path) = path {
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            if let Ok(text) = serde_json::to_string_pretty(items) {
+                let _ = std::fs::write(path, text);
+            }
+        }
     }
 
     pub fn push_tool_notification(
@@ -198,12 +283,17 @@ impl MobileServer {
             timestamp_ms,
             acked: false,
         };
-        let mut list = self.notifications.lock().unwrap();
-        list.push(item.clone());
-        if list.len() > 50 {
-            let excess = list.len() - 50;
-            list.drain(0..excess);
-        }
+        let snapshot = {
+            let mut list = self.notifications.lock().unwrap();
+            list.push(item.clone());
+            if list.len() > 100 {
+                let excess = list.len() - 100;
+                list.drain(0..excess);
+            }
+            list.clone()
+        };
+        self.save_notifications_snapshot(&snapshot);
+        self.broadcast_event("notification", json!({ "item": item }));
         item
     }
 
@@ -217,17 +307,42 @@ impl MobileServer {
             .collect()
     }
 
-    pub fn ack_notifications(&self, up_to_id: Option<u64>) {
-        let mut list = self.notifications.lock().unwrap();
-        for n in list.iter_mut() {
-            if let Some(target_id) = up_to_id {
-                if n.id <= target_id {
+    pub fn all_notifications(&self) -> Vec<ToolNotification> {
+        let mut items = self.notifications.lock().unwrap().clone();
+        items.sort_by(|a, b| b.id.cmp(&a.id));
+        items
+    }
+
+    pub fn ack_notifications(&self, up_to_id: Option<u64>, single: bool) {
+        let snapshot = {
+            let mut list = self.notifications.lock().unwrap();
+            for n in list.iter_mut() {
+                if let Some(target_id) = up_to_id {
+                    if (single && n.id == target_id) || (!single && n.id <= target_id) {
+                        n.acked = true;
+                    }
+                } else {
                     n.acked = true;
                 }
-            } else {
-                n.acked = true;
             }
-        }
+            list.clone()
+        };
+        self.save_notifications_snapshot(&snapshot);
+        self.broadcast_event("notifications_updated", json!({}));
+    }
+
+    pub fn clear_notifications(&self, only_acked: bool) {
+        let snapshot = {
+            let mut list = self.notifications.lock().unwrap();
+            if only_acked {
+                list.retain(|n| !n.acked);
+            } else {
+                list.clear();
+            }
+            list.clone()
+        };
+        self.save_notifications_snapshot(&snapshot);
+        self.broadcast_event("notifications_updated", json!({}));
     }
 
     pub fn stop_tunnel(&self) {
@@ -394,6 +509,7 @@ fn start_tunnel(app: AppHandle, cfg: &MobileBridgeConfig) {
 pub async fn start(app: AppHandle) {
     let cfg = load_or_init_config(&app);
     let srv = MobileServer::global();
+    srv.init_notifications_store(&app);
     *srv.token.lock().unwrap() = cfg.token.clone();
 
     if !cfg.enabled {
@@ -412,7 +528,12 @@ pub async fn start(app: AppHandle) {
         .route("/api/mobile/agent/respond", post(handle_agent_respond))
         .route("/api/mobile/notifications", get(handle_mobile_notifications))
         .route("/api/mobile/notifications/ack", post(handle_mobile_notifications_ack))
+        .route("/api/mobile/notifications/clear", post(handle_mobile_notifications_clear))
+        .route("/api/mobile/events", get(handle_mobile_events))
         .route("/api/mobile/audio/stream", get(handle_mobile_audio_stream))
+        .route("/api/mobile/mirror/phone/ws", get(crate::modules::mobile_mirror::handle_phone_ws))
+        .route("/api/mobile/mirror/viewer/ws", get(crate::modules::mobile_mirror::handle_viewer_ws))
+        .route("/api/mobile/mirror/status", get(crate::modules::mobile_mirror::handle_mirror_status))
         .route("/api/mobile/todos", get(handle_todos_list).post(handle_todos_create))
         .route(
             "/api/mobile/todos/{id}",
@@ -482,7 +603,10 @@ fn json_response(status: StatusCode, body: Value) -> Response {
     resp
 }
 
-fn check_auth(headers: &HeaderMap) -> Result<(), Response> {
+pub fn check_auth_token_or_header(
+    headers: &HeaderMap,
+    query_token: Option<&str>,
+) -> Result<(), Response> {
     let expected = MobileServer::global().token.lock().unwrap().clone();
     if expected.is_empty() {
         return Err(json_response(
@@ -494,14 +618,19 @@ fn check_auth(headers: &HeaderMap) -> Result<(), Response> {
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    let provided = auth.strip_prefix("Bearer ").map(str::trim).unwrap_or("");
-    if provided != expected {
+    let header_token = auth.strip_prefix("Bearer ").map(str::trim).unwrap_or("");
+    let q_token = query_token.map(str::trim).unwrap_or("");
+    if header_token != expected && q_token != expected {
         return Err(json_response(
             StatusCode::UNAUTHORIZED,
             json!({ "ok": false, "error": "unauthorized" }),
         ));
     }
     Ok(())
+}
+
+fn check_auth(headers: &HeaderMap) -> Result<(), Response> {
+    check_auth_token_or_header(headers, None)
 }
 
 async fn handle_preflight(method: Method) -> Response {
@@ -687,17 +816,40 @@ async fn handle_todos_delete(
     json_response(StatusCode::OK, json!({ "ok": true, "items": items }))
 }
 
+async fn handle_mobile_events(headers: HeaderMap) -> Response {
+    if let Err(resp) = check_auth(&headers) {
+        return resp;
+    }
+    let stream = MobileServer::global().subscribe_events();
+    let mut resp = Response::new(axum::body::Body::from_stream(stream));
+    *resp.status_mut() = StatusCode::OK;
+    resp.headers_mut().insert(
+        "Content-Type",
+        HeaderValue::from_static("text/event-stream; charset=utf-8"),
+    );
+    resp.headers_mut().insert(
+        "Cache-Control",
+        HeaderValue::from_static("no-cache"),
+    );
+    resp.headers_mut().insert(
+        "X-Accel-Buffering",
+        HeaderValue::from_static("no"),
+    );
+    resp
+}
+
 async fn handle_mobile_notifications(headers: HeaderMap) -> Response {
     if let Err(resp) = check_auth(&headers) {
         return resp;
     }
-    let items = MobileServer::global().pending_notifications();
+    let items = MobileServer::global().all_notifications();
     json_response(StatusCode::OK, json!({ "ok": true, "items": items }))
 }
 
 #[derive(Deserialize)]
 struct AckReq {
     id: Option<u64>,
+    single: Option<bool>,
 }
 
 async fn handle_mobile_notifications_ack(
@@ -707,9 +859,34 @@ async fn handle_mobile_notifications_ack(
     if let Err(resp) = check_auth(&headers) {
         return resp;
     }
-    let id = body.and_then(|b| b.0.id);
-    MobileServer::global().ack_notifications(id);
-    json_response(StatusCode::OK, json!({ "ok": true }))
+    let (id, single) = match body {
+        Some(Json(req)) => (req.id, req.single.unwrap_or(false)),
+        None => (None, false),
+    };
+    MobileServer::global().ack_notifications(id, single);
+    let items = MobileServer::global().all_notifications();
+    json_response(StatusCode::OK, json!({ "ok": true, "items": items }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ClearNotificationsReq {
+    only_acked: Option<bool>,
+}
+
+async fn handle_mobile_notifications_clear(
+    headers: HeaderMap,
+    body: Option<Json<ClearNotificationsReq>>,
+) -> Response {
+    if let Err(resp) = check_auth(&headers) {
+        return resp;
+    }
+    let only_acked = body
+        .and_then(|b| b.0.only_acked)
+        .unwrap_or(false);
+    MobileServer::global().clear_notifications(only_acked);
+    let items = MobileServer::global().all_notifications();
+    json_response(StatusCode::OK, json!({ "ok": true, "items": items }))
 }
 
 async fn handle_mobile_audio_stream(headers: HeaderMap) -> Response {
@@ -727,6 +904,10 @@ async fn handle_mobile_audio_stream(headers: HeaderMap) -> Response {
             resp.headers_mut().insert(
                 "Cache-Control",
                 HeaderValue::from_static("no-cache"),
+            );
+            resp.headers_mut().insert(
+                "X-Accel-Buffering",
+                HeaderValue::from_static("no"),
             );
             resp.headers_mut().insert(
                 "Access-Control-Allow-Origin",
@@ -909,6 +1090,7 @@ pub async fn mobile_bridge_regenerate_token(app: AppHandle) -> MobileBridgeStatu
     cfg.token = generate_token();
     save_config(&app, &cfg);
     *MobileServer::global().token.lock().unwrap() = cfg.token.clone();
+    crate::modules::mobile_mirror::MirrorHub::global().disconnect_phone();
     build_status(&app, &cfg)
 }
 

@@ -921,6 +921,7 @@ async fn handle_state(State(app): State<tauri::AppHandle>, body: Bytes) -> Respo
         );
     }
     let _ = app;
+    crate::modules::mobile::MobileServer::global().broadcast_event("agent_updated", json!({}));
     json_response(
         StatusCode::OK,
         json!({"ok": true, "app": "erzhi-recording"}),
@@ -1173,6 +1174,7 @@ async fn handle_question(State(app): State<tauri::AppHandle>, body: Bytes) -> Re
     }
 
     let _ = app;
+    crate::modules::mobile::MobileServer::global().broadcast_event("agent_updated", json!({}));
     json_response(
         StatusCode::OK,
         json!({"ok": true, "app": "erzhi-recording"}),

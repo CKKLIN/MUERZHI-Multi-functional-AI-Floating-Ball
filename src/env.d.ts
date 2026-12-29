@@ -304,6 +304,7 @@ export interface MuerzhiAPI {
     fixedUrl?: string
   }) => Promise<MobileBridgeStatus>
   mobileBridgeInstallCloudflared: () => Promise<MobileBridgeStatus>
+  openPhoneMirrorWindow: () => Promise<void>
   getAppI18n: () => Promise<{ locale: AppLocale; messages: Record<string, string> }>
   onAppLocaleChanged: (callback: (data: { locale: AppLocale }) => void) => () => void
   onAppThemeChanged: (callback: (data: { theme: AppTheme }) => void) => () => void
