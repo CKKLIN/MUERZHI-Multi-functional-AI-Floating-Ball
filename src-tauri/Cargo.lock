@@ -2574,7 +2574,7 @@ dependencies = [
 
 [[package]]
 name = "muerzhi"
-version = "2.6.2"
+version = "2.6.3"
 dependencies = [
  "axum",
  "base64 0.22.1",
