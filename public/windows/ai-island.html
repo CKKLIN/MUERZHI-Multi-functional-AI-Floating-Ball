@@ -21,9 +21,9 @@ body{
 body.flat{padding-top:0}
 .island{
   position:relative;
-  width:88px;height:38px;
+  width:88px;height:28px;
   background:rgba(18,18,30,0.96);
-  border-radius:20px;
+  border-radius:14px;
   display:flex;flex-direction:column;
   border:1px solid rgba(255,255,255,0.12);
   box-shadow:0 4px 18px rgba(0,0,0,0.38), 0 0 0 1px rgba(255,255,255,0.04);
@@ -54,7 +54,7 @@ body.flat{padding-top:0}
 .island.hidden{opacity:0;transform:translateY(-8px) scaleY(0.5);pointer-events:none}
 .island-row{
   display:flex;align-items:center;justify-content:center;
-  gap:6px;flex:0 0 auto;height:36px;padding:0 13px;
+  gap:6px;flex:0 0 auto;height:26px;padding:0 13px;
   cursor:pointer;-webkit-user-select:none;user-select:none;touch-action:none;
   border-bottom:1px solid transparent;
   transition:background 0.15s,
@@ -62,7 +62,7 @@ body.flat{padding-top:0}
              height 0.32s cubic-bezier(0.16, 1, 0.3, 1),
              padding 0.32s cubic-bezier(0.16, 1, 0.3, 1),
              border-radius 0.28s cubic-bezier(0.16, 1, 0.3, 1);
-  border-radius:20px;
+  border-radius:14px;
   width:100%;box-sizing:border-box;
 }
 .island-row:hover{background:rgba(255,255,255,0.06)}
@@ -796,7 +796,7 @@ function computeTargetIslandBox() {
   const isFlat = document.body.classList.contains('flat') && !hasCard
   return {
     width: measureCapsuleWidth(isFlat),
-    height: isFlat ? 16 : 38,
+    height: isFlat ? 16 : 28,
   }
 }
 
@@ -1154,7 +1154,7 @@ function collapseSessions(immediate = false) {
   const sessionsCard = document.getElementById('sessionsCard')
   const isFlat = document.body.classList.contains('flat')
   const collapsedW = measureCapsuleWidth(isFlat)
-  const collapsedH = isFlat ? 16 : 38
+  const collapsedH = isFlat ? 16 : 28
 
   if (immediate) {
     isCollapsingSessions = false
@@ -1530,7 +1530,7 @@ function setFlat(flat, immediate = false) {
     applyIslandBox(width, height, false)
   } else {
     const targetW = measureCapsuleWidth(isFlat)
-    const targetH = isFlat ? 16 : 38
+    const targetH = isFlat ? 16 : 28
     applyIslandBox(targetW, targetH, false)
   }
 }

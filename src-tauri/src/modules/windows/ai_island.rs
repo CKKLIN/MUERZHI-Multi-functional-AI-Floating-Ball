@@ -24,7 +24,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 const CANVAS_W: f64 = 560.0;
 const CANVAS_H: f64 = 480.0;
 const ISLAND_W: f64 = 88.0;
-const ISLAND_H: f64 = 38.0;
+const ISLAND_H: f64 = 28.0;
 const FLAT_H: f64 = 16.0;
 const CAPSULE_TOP_GAP: f64 = 4.0;
 const ACTIVE_POLL_MS: u64 = 16;
