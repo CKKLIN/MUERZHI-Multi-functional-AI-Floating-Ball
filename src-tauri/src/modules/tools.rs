@@ -1040,40 +1040,17 @@ pub struct PickedToolFile {
     pub content: String,
 }
 
-/// 通过系统原生文件选择对话框选择本地文件并读取内容（用于突破跨域 iframe 的 File System Access 限制）
-#[tauri::command]
-pub async fn pick_tool_local_file(
-    app: AppHandle,
-    extensions: Option<Vec<String>>,
-) -> Result<Option<PickedToolFile>, String> {
-    let exts: Vec<String> = extensions
+const DEFAULT_PICK_EXTENSIONS: &[&str] = &["html", "htm", "png", "jpg", "jpeg", "gif", "webp"];
+
+fn normalize_pick_extensions(extensions: Option<Vec<String>>) -> Vec<String> {
+    extensions
         .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| {
-            vec![
-                "html".to_string(),
-                "htm".to_string(),
-                "png".to_string(),
-                "jpg".to_string(),
-                "jpeg".to_string(),
-                "gif".to_string(),
-                "webp".to_string(),
-            ]
-        });
+        .unwrap_or_else(|| DEFAULT_PICK_EXTENSIONS.iter().map(|s| (*s).to_string()).collect())
+}
 
-    let picked = tokio::task::spawn_blocking(move || {
-        let ext_refs: Vec<&str> = exts.iter().map(|s| s.as_str()).collect();
-        app.dialog()
-            .file()
-            .add_filter("支持的文件", &ext_refs)
-            .blocking_pick_file()
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-
-    let Some(file_path) = picked else {
-        return Ok(None);
-    };
-
+async fn read_picked_tool_file(
+    file_path: tauri_plugin_dialog::FilePath,
+) -> Result<PickedToolFile, String> {
     let path_buf = file_path
         .into_path()
         .map_err(|e| format!("解析文件路径失败: {e}"))?;
@@ -1097,24 +1074,78 @@ pub async fn pick_tool_local_file(
             .map_err(|e| format!("读取图片失败: {e}"))?;
         let mime = tool_mime_of(Path::new(&name));
         let b64 = STANDARD.encode(bytes);
-        Ok(Some(PickedToolFile {
+        Ok(PickedToolFile {
             path: path_str,
             name,
             is_binary: true,
             content: format!("data:{mime};base64,{b64}"),
-        }))
+        })
     } else {
         let text = tokio::task::spawn_blocking(move || fs::read_to_string(&path_buf))
             .await
             .map_err(|e| e.to_string())?
             .map_err(|e| format!("读取文本文件失败: {e}"))?;
-        Ok(Some(PickedToolFile {
+        Ok(PickedToolFile {
             path: path_str,
             name,
             is_binary: false,
             content: text,
-        }))
+        })
     }
+}
+
+/// 通过系统原生文件选择对话框选择本地文件并读取内容（用于突破跨域 iframe 的 File System Access 限制）
+#[tauri::command]
+pub async fn pick_tool_local_file(
+    app: AppHandle,
+    extensions: Option<Vec<String>>,
+) -> Result<Option<PickedToolFile>, String> {
+    let exts = normalize_pick_extensions(extensions);
+
+    let picked = tokio::task::spawn_blocking(move || {
+        let ext_refs: Vec<&str> = exts.iter().map(|s| s.as_str()).collect();
+        app.dialog()
+            .file()
+            .add_filter("支持的文件", &ext_refs)
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+
+    read_picked_tool_file(file_path).await.map(Some)
+}
+
+/// 通过系统原生文件选择对话框多选本地文件并读取内容
+#[tauri::command]
+pub async fn pick_tool_local_files(
+    app: AppHandle,
+    extensions: Option<Vec<String>>,
+) -> Result<Vec<PickedToolFile>, String> {
+    let exts = normalize_pick_extensions(extensions);
+
+    let picked = tokio::task::spawn_blocking(move || {
+        let ext_refs: Vec<&str> = exts.iter().map(|s| s.as_str()).collect();
+        app.dialog()
+            .file()
+            .add_filter("支持的文件", &ext_refs)
+            .blocking_pick_files()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let Some(file_paths) = picked else {
+        return Ok(Vec::new());
+    };
+
+    let mut results = Vec::with_capacity(file_paths.len());
+    for file_path in file_paths {
+        results.push(read_picked_tool_file(file_path).await?);
+    }
+    Ok(results)
 }
 
 /// 将自定义工具编辑后的内容直接覆盖写回原本地文件

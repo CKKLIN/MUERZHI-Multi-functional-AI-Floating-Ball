@@ -296,13 +296,32 @@ const handleIframeMessage = async (event: MessageEvent) => {
 
   if (data.type === 'muerzhi-tool-pick-file') {
     try {
-      const file = await window.muerzhiAPI.pickToolLocalFile(
-        Array.isArray(data.extensions) ? data.extensions : undefined
-      )
-      targetWin.postMessage(
-        { type: 'muerzhi-tool-pick-file-result', requestId, ok: true, file },
-        targetOrigin
-      )
+      const extensions = Array.isArray(data.extensions) ? data.extensions : undefined
+      if (data.multiple) {
+        const files = await window.muerzhiAPI.pickToolLocalFiles(extensions)
+        targetWin.postMessage(
+          {
+            type: 'muerzhi-tool-pick-file-result',
+            requestId,
+            ok: true,
+            files,
+            file: files[0] ?? null,
+          },
+          targetOrigin
+        )
+      } else {
+        const file = await window.muerzhiAPI.pickToolLocalFile(extensions)
+        targetWin.postMessage(
+          {
+            type: 'muerzhi-tool-pick-file-result',
+            requestId,
+            ok: true,
+            file,
+            files: file ? [file] : [],
+          },
+          targetOrigin
+        )
+      }
     } catch (e: any) {
       targetWin.postMessage(
         { type: 'muerzhi-tool-pick-file-result', requestId, ok: false, error: e?.message || String(e) },

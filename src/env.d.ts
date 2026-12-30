@@ -341,6 +341,7 @@ export interface MuerzhiAPI {
   detachToolTab: (tool: CustomToolItem, screenX?: number, screenY?: number) => Promise<void>
   readCustomToolContent: (relativePath: string) => Promise<string>
   pickToolLocalFile: (extensions?: string[]) => Promise<{ path: string; name: string; isBinary: boolean; content: string } | null>
+  pickToolLocalFiles: (extensions?: string[]) => Promise<Array<{ path: string; name: string; isBinary: boolean; content: string }>>
   writeToolLocalFile: (path: string, content: string) => Promise<void>
   getInitialToolTab: () => Promise<CustomToolItem | null>
   onOpenToolTab: (cb: (tool: CustomToolItem) => void) => () => void

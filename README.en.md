@@ -162,6 +162,7 @@ Brings command-line AI agents out of hidden terminal tabs directly onto your des
 - **Bundled Utilities**: Includes **Anti-Revoke Assistant** and an embedded **Batch Image & Video Compressor** ready out of the box.
 - **Limitless Extensibility**: Drop any standalone `.html` file or folder with `index.html` into `%APPDATA%/com.muerzhi.aiball/tools` for zero-config hot loading.
 - **Independent Multi-Instance Windows**: Isolated WebView2 containers with frameless dragging and staggered cascading offsets.
+- **Native File Bridge**: Tool pages can invoke native single/multi-file picker dialogs and local file write-back via `postMessage` bridge, bypassing sandboxed iframe restrictions.
 
 ---
 

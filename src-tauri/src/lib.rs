@@ -121,6 +121,7 @@ pub fn run() {
             modules::tools::get_initial_tool_tab,
             modules::tools::read_custom_tool_content,
             modules::tools::pick_tool_local_file,
+            modules::tools::pick_tool_local_files,
             modules::tools::write_tool_local_file,
             modules::anti_revoke::anti_revoke_get_status,
             modules::anti_revoke::anti_revoke_apply,

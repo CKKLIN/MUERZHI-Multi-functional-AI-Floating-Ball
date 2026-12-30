@@ -504,7 +504,7 @@ onUnmounted(stopTunnelPolling)
           <div class="glass-row">
             <span class="glass-row-title">手机实时投屏与反控</span>
             <button
-              class="glass-btn"
+              class="glass-pill-btn"
               @click="openPhoneMirror"
             >
               打开投屏窗口
