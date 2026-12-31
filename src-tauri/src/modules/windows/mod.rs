@@ -56,6 +56,79 @@ pub fn force_redraw(win: &tauri::WebviewWindow) {
 #[cfg(not(windows))]
 pub fn force_redraw(_win: &tauri::WebviewWindow) {}
 
+/// 刷新 WebView2 合成表面与子窗口几何（防止隐藏/遮挡/多窗创建后透明窗体画面或输入停滞）
+#[cfg(windows)]
+pub fn refresh_webview_surface(win: &tauri::WebviewWindow) {
+    if !win.is_visible().unwrap_or(false) || win.is_minimized().unwrap_or(false) {
+        return;
+    }
+    let Ok(hwnd) = win.hwnd() else {
+        return;
+    };
+    let parent_raw = hwnd.0 as isize;
+    let _ = win.with_webview(move |webview| unsafe {
+        use windows_sys::Win32::Foundation::{HWND, RECT};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetClientRect, SetWindowPos, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER,
+        };
+        let controller = webview.controller();
+        let _ = controller.SetIsVisible(true);
+        let _ = controller.NotifyParentWindowPositionChanged();
+
+        let mut rect = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        if GetClientRect(parent_raw as HWND, &mut rect) != 0 {
+            let w = rect.right - rect.left;
+            let h = rect.bottom - rect.top;
+            if w > 0 && h > 0 {
+                let _ = controller.SetBounds(windows::Win32::Foundation::RECT {
+                    left: 0,
+                    top: 0,
+                    right: w,
+                    bottom: h,
+                });
+                let mut child_hwnd = windows::Win32::Foundation::HWND::default();
+                if controller.ParentWindow(&mut child_hwnd).is_ok() && !child_hwnd.0.is_null() {
+                    SetWindowPos(
+                        child_hwnd.0 as HWND,
+                        std::ptr::null_mut(),
+                        0,
+                        0,
+                        w,
+                        h,
+                        SWP_ASYNCWINDOWPOS | SWP_NOACTIVATE | SWP_NOZORDER,
+                    );
+                }
+            }
+        }
+    });
+    force_redraw(win);
+}
+
+#[cfg(not(windows))]
+pub fn refresh_webview_surface(_win: &tauri::WebviewWindow) {}
+
+/// 为 tool-runner 系列多窗口挂载聚焦表面刷新钩子，避免多窗遮挡切换后透明表面冻结
+pub fn attach_tool_runner_surface_guard(app: &tauri::AppHandle, win: &tauri::WebviewWindow) {
+    let app_focus = app.clone();
+    let label_focus = win.label().to_string();
+    win.on_window_event(move |ev| {
+        if matches!(ev, tauri::WindowEvent::Focused(true)) {
+            let app_inner = app_focus.clone();
+            let label_inner = label_focus.clone();
+            let _ = app_focus.run_on_main_thread(move || {
+                if let Some(w) = app_inner.get_webview_window(&label_inner) {
+                    refresh_webview_surface(&w);
+                }
+            });
+        }
+    });
+}
+
 /// 为无边框透明窗口移除系统非客户区边框（解决聚焦/失焦时顶部出现直角边框问题）
 #[cfg(windows)]
 pub fn apply_window_corners(win: &tauri::WebviewWindow) {
@@ -260,7 +333,7 @@ pub fn open_or_focus(app: &tauri::AppHandle, label: &str, hash_route: &str) {
         "snipaste" => ("截图贴图", (540.0, 580.0), true, false),
         "settings" => ("设置", (420.0, 480.0), true, false),
         "todo" => ("待办便签", (420.0, 520.0), true, false),
-        "tools" => ("自定义工具箱", (540.0, 480.0), true, false),
+        "tools" => ("工具箱", (540.0, 480.0), true, false),
         "tool-runner" => ("自定义工具", (800.0, 560.0), true, false),
         "about" => ("关于", (360.0, 400.0), false, true),
         _ => ("窗口", (480.0, 480.0), true, false),
@@ -296,7 +369,11 @@ pub fn open_or_focus(app: &tauri::AppHandle, label: &str, hash_route: &str) {
         // 保留 1.8s 超时兜底确保异常情况也能显示。
         .build()
     {
-        Ok(_win) => {
+        Ok(win) => {
+            apply_window_corners(&win);
+            if label == "tool-runner" {
+                attach_tool_runner_surface_guard(app, &win);
+            }
             let app = app.clone();
             let label_owned = label.to_string();
             tauri::async_runtime::spawn(async move {
@@ -314,13 +391,18 @@ pub fn open_or_focus(app: &tauri::AppHandle, label: &str, hash_route: &str) {
 }
 
 #[tauri::command]
-pub fn app_window_ready(window: tauri::WebviewWindow) {
+pub fn app_window_ready(window: tauri::WebviewWindow, app: tauri::AppHandle) {
     // "main" 窗口启动时故意保持隐藏（仅从悬浮球/托盘主动打开时显示），不自动 show
     if window.label() == "main" {
         return;
     }
     if !window.is_visible().unwrap_or(true) {
         show_and_refresh(&window);
+        if window.label().starts_with("tool-runner-") {
+            if let Some(main_runner) = app.get_webview_window("tool-runner") {
+                refresh_webview_surface(&main_runner);
+            }
+        }
     }
 }
 

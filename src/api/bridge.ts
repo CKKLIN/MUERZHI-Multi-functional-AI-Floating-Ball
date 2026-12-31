@@ -465,6 +465,8 @@ const muerzhiAPI = {
     cmd<void>('detach_tool_tab', { tool, screenX: screenX ?? null, screenY: screenY ?? null }),
   readCustomToolContent: (relativePath: string) => cmd<string>('read_custom_tool_content', { relativePath }),
   getInitialToolTab: () => cmd<any>('get_initial_tool_tab'),
+  takePendingToolTabs: () => cmd<any[]>('take_pending_tool_tabs'),
+  ackToolTab: (id: string) => cmd<void>('ack_tool_tab', { id }),
   pickToolLocalFile: (extensions?: string[]) => cmd<any>('pick_tool_local_file', { extensions: extensions ?? null }),
   pickToolLocalFiles: (extensions?: string[]) => cmd<any[]>('pick_tool_local_files', { extensions: extensions ?? null }),
   writeToolLocalFile: (path: string, content: string) => cmd<void>('write_tool_local_file', { path, content }),

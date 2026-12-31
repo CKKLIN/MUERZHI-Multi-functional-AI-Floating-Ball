@@ -15,6 +15,7 @@ interface ToolTab {
   toolUrl: string
   isBuiltin?: boolean
   refreshKey: number
+  mountSeq: number
   rawTool: CustomToolItem
 }
 
@@ -23,6 +24,7 @@ const activeTabId = ref<string>('')
 const tabsScrollRef = ref<HTMLElement | null>(null)
 const isMainRunner = getCurrentWebviewWindow().label === 'tool-runner'
 let removeListener: (() => void) | null = null
+let nextMountSeq = 1
 
 // 标签拖拽 / 拖出独立窗口状态
 const draggingTabId = ref<string>('')
@@ -46,9 +48,13 @@ let dragCtx: {
   startX: number
   startY: number
   moved: boolean
+  pointerId: number
+  captureEl: HTMLElement | null
 } | null = null
 
 const activeTab = computed(() => tabs.value.find((t) => t.id === activeTabId.value))
+// iframe 挂载顺序与拖拽重排的标签顺序解耦：标签横向拖换位置时不会移动 DOM 中的 <iframe>，避免重载工具页面
+const iframeTabs = computed(() => [...tabs.value].sort((a, b) => a.mountSeq - b.mountSeq))
 
 function computeToolUrl(tool: CustomToolItem): string {
   if (tool.toolUrl && (tool.toolUrl.startsWith('http://') || tool.toolUrl.startsWith('https://'))) {
@@ -76,6 +82,7 @@ function addOrSwitchTab(tool: CustomToolItem) {
       toolUrl: tool.relativePath === 'builtin://anti-revoke' ? '' : computeToolUrl(tool),
       isBuiltin: !!tool.isBuiltin,
       refreshKey: Date.now(),
+      mountSeq: nextMountSeq++,
       rawTool: { ...tool },
     }
     tabs.value.push(newTab)
@@ -145,49 +152,83 @@ function updateWindowTitle() {
   if (activeTab.value) {
     document.title = `${activeTab.value.name} - 小工具`
   } else {
-    document.title = '自定义工具箱'
+    document.title = '工具箱'
+  }
+}
+
+async function consumePendingToolTabs() {
+  try {
+    const pending = await window.muerzhiAPI?.takePendingToolTabs?.()
+    if (Array.isArray(pending) && pending.length > 0) {
+      for (const tool of pending) {
+        if (tool && tool.id) {
+          addOrSwitchTab(tool)
+        }
+      }
+      return
+    }
+    if (!window.muerzhiAPI?.takePendingToolTabs) {
+      const initialTool = await window.muerzhiAPI?.getInitialToolTab?.()
+      if (initialTool && initialTool.id) {
+        addOrSwitchTab(initialTool)
+      }
+    }
+  } catch (e) {
+    console.error('consumePendingToolTabs failed:', e)
   }
 }
 
 const handleWindowFocus = async () => {
   if (!isMainRunner) return
-  try {
-    const latestTool = await window.muerzhiAPI?.getInitialToolTab?.()
-    if (latestTool && latestTool.id && latestTool.id !== activeTabId.value) {
-      addOrSwitchTab(latestTool)
-    }
-  } catch (e) {
-    console.error('handleWindowFocus failed:', e)
-  }
+  await consumePendingToolTabs()
 }
 
 function cleanupTabDrag() {
+  if (dragCtx?.captureEl) {
+    try {
+      if (dragCtx.captureEl.hasPointerCapture(dragCtx.pointerId)) {
+        dragCtx.captureEl.releasePointerCapture(dragCtx.pointerId)
+      }
+    } catch {}
+  }
   dragCtx = null
   draggingTabId.value = ''
   dragGhost.value.visible = false
   dragGhost.value.willDetach = false
-  window.removeEventListener('mousemove', onTabMouseMove)
-  window.removeEventListener('mouseup', onTabMouseUp)
+  window.removeEventListener('pointermove', onTabPointerMove)
+  window.removeEventListener('pointerup', onTabPointerUp)
+  window.removeEventListener('pointercancel', cleanupTabDrag)
   window.removeEventListener('blur', cleanupTabDrag)
 }
 
-function onTabMouseDown(tab: ToolTab, e: MouseEvent) {
+function onTabPointerDown(tab: ToolTab, e: PointerEvent) {
   if (e.button !== 0) return
   if ((e.target as HTMLElement)?.closest('.tab-close-btn')) return
+  e.preventDefault()
+  e.stopPropagation()
   cleanupTabDrag()
+  const captureEl = tabsScrollRef.value
+  if (captureEl) {
+    try {
+      captureEl.setPointerCapture(e.pointerId)
+    } catch {}
+  }
   dragCtx = {
     tab,
     startX: e.clientX,
     startY: e.clientY,
     moved: false,
+    pointerId: e.pointerId,
+    captureEl,
   }
-  window.addEventListener('mousemove', onTabMouseMove)
-  window.addEventListener('mouseup', onTabMouseUp)
+  window.addEventListener('pointermove', onTabPointerMove)
+  window.addEventListener('pointerup', onTabPointerUp)
+  window.addEventListener('pointercancel', cleanupTabDrag)
   window.addEventListener('blur', cleanupTabDrag)
 }
 
-function onTabMouseMove(e: MouseEvent) {
-  if (!dragCtx) return
+function onTabPointerMove(e: PointerEvent) {
+  if (!dragCtx || e.pointerId !== dragCtx.pointerId) return
   if ((e.buttons & 1) === 0) {
     cleanupTabDrag()
     return
@@ -241,8 +282,8 @@ function onTabMouseMove(e: MouseEvent) {
   }
 }
 
-async function onTabMouseUp(e: MouseEvent) {
-  if (!dragCtx) return
+async function onTabPointerUp(e: PointerEvent) {
+  if (!dragCtx || e.pointerId !== dragCtx.pointerId) return
   const ctx = dragCtx
   const shouldDetach = ctx.moved && dragGhost.value.willDetach && tabs.value.length > 1
   cleanupTabDrag()
@@ -250,6 +291,9 @@ async function onTabMouseUp(e: MouseEvent) {
   if (shouldDetach) {
     const toolPayload = ctx.tab.rawTool
     closeTab(ctx.tab.id)
+    // 等待 Vue 提交标签销毁与剩余标签页重绘，再触发后端创建新窗
+    await nextTick()
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
     try {
       await window.muerzhiAPI.detachToolTab(toolPayload, e.screenX, e.screenY)
     } catch (err) {
@@ -353,25 +397,19 @@ onMounted(async () => {
     removeListener = window.muerzhiAPI.onOpenToolTab((tool: CustomToolItem) => {
       if (tool) {
         addOrSwitchTab(tool)
+        window.muerzhiAPI?.ackToolTab?.(tool.id).catch(() => {})
       }
     })
   }
 
-  // 2. 窗口重获焦点时检测是否有新工具请求打开
+  // 2. 窗口重获焦点时检测是否有尚未消费的新工具请求
   if (isMainRunner) {
     window.addEventListener('focus', handleWindowFocus)
   }
   window.addEventListener('message', handleIframeMessage)
 
   // 3. 检查是否有首次启动传来的待打开工具
-  try {
-    const initialTool = await window.muerzhiAPI?.getInitialToolTab?.()
-    if (initialTool) {
-      addOrSwitchTab(initialTool)
-    }
-  } catch (e) {
-    console.error('getInitialToolTab failed:', e)
-  }
+  await consumePendingToolTabs()
 })
 
 onUnmounted(() => {
@@ -391,15 +429,25 @@ onUnmounted(() => {
   <Layout title="小工具" accent="tools">
     <!-- 顶栏中部：多标签切换栏 -->
     <template #center>
-      <div ref="tabsScrollRef" class="tabs-scroll-area" data-tauri-drag-region style="-webkit-app-region: drag">
-        <div class="tabs-container" data-tauri-drag-region style="-webkit-app-region: drag">
+      <div
+        ref="tabsScrollRef"
+        class="tabs-scroll-area"
+        :data-tauri-drag-region="draggingTabId ? 'false' : ''"
+        :style="{ '-webkit-app-region': draggingTabId ? 'no-drag' : 'drag' }"
+      >
+        <div
+          class="tabs-container"
+          :data-tauri-drag-region="draggingTabId ? 'false' : ''"
+          :style="{ '-webkit-app-region': draggingTabId ? 'no-drag' : 'drag' }"
+        >
           <div
             v-for="tab in tabs"
             :key="tab.id"
             :data-tab-id="tab.id"
             class="runner-tab"
             :class="{ active: tab.id === activeTabId, dragging: tab.id === draggingTabId }"
-            @mousedown="onTabMouseDown(tab, $event)"
+            @pointerdown="onTabPointerDown(tab, $event)"
+            @mousedown.stop
             :title="tabs.length > 1 ? `${tab.name}（拖出标签页可打开新窗口）` : tab.name"
             style="-webkit-app-region: no-drag"
           >
@@ -478,18 +526,18 @@ onUnmounted(() => {
           </svg>
         </div>
         <h3 class="empty-title">当前没有打开的工具</h3>
-        <p class="empty-desc">在自定义工具箱中点击任意工具卡片，即可在此多标签页中同时运行与随时切换</p>
+        <p class="empty-desc">在工具箱中点击任意工具卡片，即可在此多标签页中同时运行与随时切换</p>
         <button class="empty-action-btn" @click="openToolsWindow">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
           </svg>
-          前往小工具箱
+          前往工具箱
         </button>
       </div>
 
-      <!-- 多工具保活容器（v-show 保证切换时不销毁 DOM、不丢用户输入状态） -->
+      <!-- 多工具保活容器（v-show 保证切换时不销毁 DOM、不丢用户输入状态；渲染顺序固定防止排序重排重载 iframe） -->
       <div v-else class="iframes-wrapper" :class="{ 'is-dragging-tab': !!draggingTabId }">
-        <template v-for="tab in tabs" :key="tab.id">
+        <template v-for="tab in iframeTabs" :key="tab.id">
           <AntiRevokeTool
             v-if="tab.relativePath === 'builtin://anti-revoke'"
             :key="`${tab.id}-${tab.refreshKey}`"
@@ -565,6 +613,7 @@ onUnmounted(() => {
   transition: all 0.15s ease;
   position: relative;
   user-select: none;
+  touch-action: none;
 }
 
 .runner-tab:hover {

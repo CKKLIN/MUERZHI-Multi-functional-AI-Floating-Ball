@@ -316,7 +316,7 @@
   "tools.title": "工具",
   "ball.menu.tools": "工具箱",
   "ball.menu.snip": "截图贴图",
-  "customTools.title": "自定义工具箱",
+  "customTools.title": "工具箱",
   "customTools.subtitle": "特定目录下放置 HTML 即可自动加载为桌面独立小工具",
   "customTools.openDir": "打开工具目录",
   "customTools.refresh": "刷新列表",

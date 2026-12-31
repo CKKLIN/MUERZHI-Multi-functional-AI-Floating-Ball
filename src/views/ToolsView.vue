@@ -1,7 +1,13 @@
 <script setup lang="ts">
-// ToolsView.vue —— 自定义工具箱视图，在独立 BrowserWindow 加载（hash 路由 /tools）
+// ToolsView.vue —— 工具箱视图，在独立 BrowserWindow 加载（hash 路由 /tools）
+import { watchEffect } from 'vue'
 import Layout from '../components/Layout.vue'
 import ToolsApp from '../components/ToolsApp.vue'
+import { t } from '../stores/i18n'
+
+watchEffect(() => {
+  document.title = t('customTools.title')
+})
 </script>
 
 <template>

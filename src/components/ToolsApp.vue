@@ -334,7 +334,7 @@ onUnmounted(() => {
 
         <div class="modal-body">
           <p class="modal-intro">
-            自定义工具箱允许你把任何喜欢的网页、计算器、实用组件或小游戏，无缝转变为桌面独立运行的软件小工具。
+            工具箱允许你把任何喜欢的网页、计算器、实用组件或小游戏，无缝转变为桌面独立运行的软件小工具。
           </p>
 
           <div class="guide-steps">

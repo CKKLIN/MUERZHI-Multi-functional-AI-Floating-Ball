@@ -398,27 +398,70 @@ pub async fn create_demo_custom_tool(app: AppHandle) -> Result<CustomToolItem, S
     Ok(tool)
 }
 
-static LAST_OPENED_TOOL: std::sync::OnceLock<std::sync::Mutex<Option<CustomToolItem>>> =
+static PENDING_MAIN_TOOLS: std::sync::OnceLock<std::sync::Mutex<Vec<CustomToolItem>>> =
     std::sync::OnceLock::new();
 static DETACH_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 static DETACHED_TOOLS: std::sync::OnceLock<
     std::sync::Mutex<std::collections::HashMap<String, CustomToolItem>>,
 > = std::sync::OnceLock::new();
 
+fn push_pending_tool_into(queue: &mut Vec<CustomToolItem>, tool: CustomToolItem) {
+    queue.retain(|item| item.id != tool.id);
+    queue.push(tool);
+}
+
+fn clear_pending_tool_in(queue: &mut Vec<CustomToolItem>, id: &str) {
+    queue.retain(|item| item.id != id);
+}
+
+fn take_all_pending_tools_from(queue: &mut Vec<CustomToolItem>) -> Vec<CustomToolItem> {
+    std::mem::take(queue)
+}
+
 pub fn set_last_tool(tool: CustomToolItem) {
-    let mutex = LAST_OPENED_TOOL.get_or_init(|| std::sync::Mutex::new(None));
-    *mutex.lock().unwrap() = Some(tool);
+    let mutex = PENDING_MAIN_TOOLS.get_or_init(|| std::sync::Mutex::new(Vec::new()));
+    push_pending_tool_into(&mut mutex.lock().unwrap(), tool);
 }
 
 #[tauri::command]
 pub fn get_initial_tool_tab(window: tauri::WebviewWindow) -> Option<CustomToolItem> {
     let label = window.label();
     if label == "tool-runner" {
-        return LAST_OPENED_TOOL.get()?.lock().unwrap().clone();
+        let mut guard = PENDING_MAIN_TOOLS.get()?.lock().unwrap();
+        if guard.is_empty() {
+            return None;
+        }
+        return Some(guard.remove(0));
     }
     DETACHED_TOOLS
         .get()
         .and_then(|m| m.lock().unwrap().remove(label))
+}
+
+#[tauri::command]
+pub fn take_pending_tool_tabs(window: tauri::WebviewWindow) -> Vec<CustomToolItem> {
+    let label = window.label();
+    if label == "tool-runner" {
+        return PENDING_MAIN_TOOLS
+            .get()
+            .map(|m| take_all_pending_tools_from(&mut m.lock().unwrap()))
+            .unwrap_or_default();
+    }
+    DETACHED_TOOLS
+        .get()
+        .and_then(|m| m.lock().unwrap().remove(label))
+        .into_iter()
+        .collect()
+}
+
+#[tauri::command]
+pub fn ack_tool_tab(window: tauri::WebviewWindow, id: String) {
+    if window.label() != "tool-runner" {
+        return;
+    }
+    if let Some(mutex) = PENDING_MAIN_TOOLS.get() {
+        clear_pending_tool_in(&mut mutex.lock().unwrap(), &id);
+    }
 }
 
 /// 在共用多标签原生桌面窗口中运行自定义工具（所有工具共用同一个窗口，顶部 Tab 来回切换）
@@ -466,6 +509,11 @@ pub async fn detach_tool_tab(
     screen_x: Option<f64>,
     screen_y: Option<f64>,
 ) -> Result<(), String> {
+    // 防止已拖出的工具仍留在主窗口待消费队列中，导致主窗口重获焦点时重复打开
+    if let Some(mutex) = PENDING_MAIN_TOOLS.get() {
+        clear_pending_tool_in(&mut mutex.lock().unwrap(), &tool.id);
+    }
+
     let seq = DETACH_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let label = format!("tool-runner-{seq}");
 
@@ -507,12 +555,30 @@ pub async fn detach_tool_tab(
         .build()
         .map_err(|e| format!("创建独立工具窗口失败: {e}"))?;
 
+    crate::modules::windows::apply_window_corners(&win);
+    crate::modules::windows::attach_tool_runner_surface_guard(&app, &win);
+
     let label_cleanup = label.clone();
+    let app_cleanup = app.clone();
     win.on_window_event(move |ev| {
         if matches!(ev, tauri::WindowEvent::Destroyed) {
             if let Some(map) = DETACHED_TOOLS.get() {
                 map.lock().unwrap().remove(&label_cleanup);
             }
+            let app_refresh = app_cleanup.clone();
+            let _ = app_cleanup.run_on_main_thread(move || {
+                if let Some(main_runner) = app_refresh.get_webview_window("tool-runner") {
+                    crate::modules::windows::refresh_webview_surface(&main_runner);
+                }
+            });
+        }
+    });
+
+    // 同步刷新原宿主窗口合成表面，避免子窗建窗/泵消息后原透明窗表面停滞
+    let app_main_refresh = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(main_runner) = app_main_refresh.get_webview_window("tool-runner") {
+            crate::modules::windows::refresh_webview_surface(&main_runner);
         }
     });
 
@@ -523,6 +589,9 @@ pub async fn detach_tool_tab(
         if let Some(w) = app_fb.get_webview_window(&label_fb) {
             if !w.is_visible().unwrap_or(false) {
                 crate::modules::windows::show_and_refresh(&w);
+                if let Some(main_runner) = app_fb.get_webview_window("tool-runner") {
+                    crate::modules::windows::refresh_webview_surface(&main_runner);
+                }
             }
         }
     });
@@ -1232,6 +1301,47 @@ mod tests {
         };
         assert_eq!(display_long.chars().count(), 30);
         assert!(display_long.ends_with("..."));
+    }
+
+    fn make_dummy_tool(id: &str, name: &str) -> CustomToolItem {
+        CustomToolItem {
+            id: id.to_string(),
+            name: name.to_string(),
+            file_name: format!("{id}.html"),
+            relative_path: format!("{id}.html"),
+            absolute_path: String::new(),
+            description: None,
+            icon: None,
+            width: None,
+            height: None,
+            modified_time: 0,
+            file_size: 0,
+            tool_url: None,
+            is_builtin: false,
+        }
+    }
+
+    #[test]
+    fn pending_tools_are_consumed_and_cleared_on_ack_or_detach() {
+        let mut queue = Vec::new();
+        push_pending_tool_into(&mut queue, make_dummy_tool("t1", "图片热区"));
+        push_pending_tool_into(&mut queue, make_dummy_tool("t2", "商品编码提取"));
+        // 重复打开同 id 应去重并移至队尾
+        push_pending_tool_into(&mut queue, make_dummy_tool("t1", "图片热区"));
+        assert_eq!(
+            queue.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            vec!["t2", "t1"]
+        );
+
+        // 消费一次后应清空，防止旧窗口重新聚焦时复开已拖出的工具
+        let drained = take_all_pending_tools_from(&mut queue);
+        assert_eq!(drained.len(), 2);
+        assert!(take_all_pending_tools_from(&mut queue).is_empty());
+
+        // 若通过 ack 或 detach 单独移除，队列应同步清除
+        push_pending_tool_into(&mut queue, make_dummy_tool("t2", "商品编码提取"));
+        clear_pending_tool_in(&mut queue, "t2");
+        assert!(take_all_pending_tools_from(&mut queue).is_empty());
     }
 }
 

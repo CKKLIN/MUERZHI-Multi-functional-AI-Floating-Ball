@@ -119,6 +119,8 @@ pub fn run() {
             modules::tools::open_custom_tool,
             modules::tools::detach_tool_tab,
             modules::tools::get_initial_tool_tab,
+            modules::tools::take_pending_tool_tabs,
+            modules::tools::ack_tool_tab,
             modules::tools::read_custom_tool_content,
             modules::tools::pick_tool_local_file,
             modules::tools::pick_tool_local_files,
